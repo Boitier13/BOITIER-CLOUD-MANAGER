@@ -260,6 +260,8 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
   );
   const pdfRow = [...doc.querySelectorAll('.filetable tbody tr')].find((row) => row.textContent.includes('Rapport annuel.pdf'));
   const dossierRow = [...doc.querySelectorAll('.filetable tbody tr')].find((row) => row.textContent.includes('Projets'));
+  check('explorateur : nom complet du fichier disponible au survol', pdfRow?.querySelector('.cell-name__text')?.getAttribute('title') === 'Rapport annuel.pdf');
+  check('explorateur : nom complet du dossier disponible au survol', dossierRow?.querySelector('.cell-name__text')?.getAttribute('title') === 'Projets');
   check('explorateur : icône PDF étiquetée', pdfRow?.querySelector('.type-icon__badge')?.textContent === 'PDF');
   check('explorateur : dossier illustré', Boolean(dossierRow?.querySelector('.type-icon--folder svg')));
   check('explorateur : boutons de téléchargement libellés',

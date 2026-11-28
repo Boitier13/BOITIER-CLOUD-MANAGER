@@ -359,7 +359,7 @@ export function SearchPage() {
                       <span className="cell-name">
                         <TypeIcon type={row.node.type} name={row.node.name} size={13} />
                         <span className="cell-name__body">
-                          <span className="cell-name__text">{row.node.name}</span>
+                          <span className="cell-name__text" title={row.node.name}>{row.node.name}</span>
                           <span className="cell-name__path">
                             {PROVIDERS[row.account.provider].name} · {row.account.name}
                             {row.path.length > 1

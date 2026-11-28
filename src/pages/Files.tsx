@@ -1308,7 +1308,7 @@ export function Files() {
                           <span className="cell-name">
                             <TypeIcon type={node.type} name={node.name} size={13} />
                             <span className="cell-name__body">
-                              <span className="cell-name__text">{node.name}</span>
+                              <span className="cell-name__text" title={node.name}>{node.name}</span>
                               {searchMode ? (
                                 <span className="cell-name__path">
                                   {PROVIDERS[rowAccount.provider].name} ·{' '}

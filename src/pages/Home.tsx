@@ -331,7 +331,7 @@ export function Home({ onNavigate, onOpenEntry, onAddAccount }: HomeProps) {
                     <div className="transfer-mini" key={item.id}>
                       <div className="transfer-mini__top">
                         <TypeIcon type={item.type} name={item.name} size={12} small />
-                        <span className="transfer-mini__name">{item.name}</span>
+                        <span className="transfer-mini__name" title={item.name}>{item.name}</span>
                         {isActive ? (
                           <span className="transfer-mini__pct tnum">
                             {percent(ratio)}
@@ -383,7 +383,7 @@ export function Home({ onNavigate, onOpenEntry, onAddAccount }: HomeProps) {
                   >
                     <TypeIcon type={entry.node.type as FileType} name={entry.node.name} size={12} small />
                     <span className="recent-row__main">
-                      <span className="recent-row__name">{entry.node.name}</span>
+                      <span className="recent-row__name" title={entry.node.name}>{entry.node.name}</span>
                       <span className="recent-row__meta">
                         {account ? (
                           <ProviderMark provider={account.provider} size="sm" />
@@ -523,7 +523,7 @@ export function Home({ onNavigate, onOpenEntry, onAddAccount }: HomeProps) {
                       onClick={() => onOpenEntry(entry)}
                     >
                       <TypeIcon type={entry.node.type as FileType} name={entry.node.name} size={11} small />
-                      <span className="fav-mini__name">{entry.node.name}</span>
+                      <span className="fav-mini__name" title={entry.node.name}>{entry.node.name}</span>
                       <span className="fav-mini__meta">
                         {account ? PROVIDERS[account.provider].name : '—'}
                       </span>
