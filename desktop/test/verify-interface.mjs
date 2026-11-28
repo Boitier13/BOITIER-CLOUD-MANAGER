@@ -83,6 +83,7 @@ async function parcours({ label, bridge, storage }) {
 
   const doc = window.document;
   check(`[${label}] application montée`, Boolean(doc.querySelector('.app')));
+  check(`[${label}] logo affiché dans la barre latérale`, Boolean(doc.querySelector('.brand__mark img[src^="data:image/png"]')));
   check(`[${label}] aucune erreur console`, errors.length === 0, errors.slice(0, 2).join(' | '));
 
   const click = async (element) => {

@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0b0d10" />
     <title>BOITIER CLOUD MANAGER</title>
+    <link rel="icon" type="image/png" href="/src/assets/boitier-symbol.png" />
     <!--
       Thème appliqué avant le moindre pixel : le réglage est déjà enregistré
       dans le stockage local, inutile de peindre l'ancien thème puis de changer.
@@ -71,20 +72,10 @@
         cursor: default;
       }
       .boot__mark {
-        width: 42px;
-        height: 42px;
-        border-radius: 12px;
-        background: var(--boot-accent);
-        color: #fff;
-        font-weight: 700;
-        font-size: 16px;
-        letter-spacing: 0.06em;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      html[data-theme='dark'] .boot__mark {
-        color: #211a0d;
+        display: block;
+        width: 58px;
+        height: 58px;
+        object-fit: contain;
       }
       .boot__name {
         font-size: 13px;
@@ -130,7 +121,7 @@
   </head>
   <body>
     <div class="boot" id="boot" role="status" aria-live="polite">
-      <div class="boot__mark">BC</div>
+      <img class="boot__mark" src="/src/assets/boitier-symbol.png" alt="" />
       <div class="boot__name">BOITIER CLOUD MANAGER</div>
       <div class="boot__hint">Préparation de vos comptes…</div>
       <div class="boot__bar"><span></span></div>

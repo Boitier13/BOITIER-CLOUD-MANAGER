@@ -618,7 +618,7 @@ export function Settings() {
           </div>
           <div className="about-block">
             <span className="about-block__mark">
-              <BrandMark size={20} />
+              <BrandMark size={32} />
             </span>
             <div>
               <div className="about-block__name">BOITIER CLOUD MANAGER</div>

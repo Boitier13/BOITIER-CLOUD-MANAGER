@@ -59,7 +59,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
     <aside className="sidebar">
       <div className="brand">
         <span className="brand__mark">
-          <BrandMark size={19} />
+          <BrandMark size={30} />
         </span>
         <span className="brand__text">
           <span className="brand__name">BOITIER</span>

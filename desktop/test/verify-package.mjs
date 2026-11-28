@@ -37,6 +37,13 @@ check('nom du produit', build.productName === 'BOITIER CLOUD MANAGER', build.pro
 check('cible Windows NSIS x64', JSON.stringify(build.win?.target ?? '').includes('nsis'));
 check('icône Windows présente', existsSync(join(root, build.win?.icon ?? 'build/icon.ico')));
 check('icône source 512 px présente', existsSync(join(root, 'build/icon.png')));
+const logoPng = readFileSync(join(root, 'build/icon.png'));
+const logoIco = readFileSync(join(root, build.win?.icon ?? 'build/icon.ico'));
+check('logo source au format PNG 512 × 512', logoPng.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) && logoPng.readUInt32BE(16) === 512 && logoPng.readUInt32BE(20) === 512);
+const iconCount = logoIco.length >= 6 ? logoIco.readUInt16LE(4) : 0;
+const iconSizes = iconCount <= 20 && logoIco.length >= 6 + iconCount * 16
+  ? Array.from({ length: iconCount }, (_, i) => logoIco[6 + i * 16] || 256) : [];
+check('icône Windows multi-tailles', logoIco.length >= 6 && logoIco.readUInt16LE(0) === 0 && logoIco.readUInt16LE(2) === 1 && [16, 32, 48, 64, 128, 256].every((size) => iconSizes.includes(size)), iconSizes.join(', '));
 check('installeur assisté (pas silencieux)', build.nsis?.oneClick === false);
 check(
   'point d’entrée = processus principal',

@@ -313,22 +313,9 @@ a {
 .brand__mark {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  color: var(--accent);
-  background: linear-gradient(
-    160deg,
-    rgba(255, 255, 255, 0.07),
-    rgba(255, 255, 255, 0.015)
-  );
-  border: 1px solid var(--line-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  width: 34px;
+  height: 34px;
   flex: none;
-}
-
-:root[data-theme='light'] .brand__mark {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .brand__text {
@@ -3338,12 +3325,8 @@ tr.is-folder .cell-name__text {
 .about-block__mark {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
   display: grid;
   place-items: center;
-  color: var(--accent);
-  border: 1px solid var(--line-strong);
-  background: var(--panel-2);
   flex: none;
 }
 
