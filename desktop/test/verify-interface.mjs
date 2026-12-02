@@ -434,6 +434,7 @@ check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.
 /* --- 7ter. Nettoyage des doublons : un lot contrôlé ---------------------- */
 {
   const trashCalls = [];
+  const savedFiles = [];
   const filesById = {
     keeper: {
       id: 'keeper', name: 'Film Final.mp4', kind: 'file', mimeType: 'video/mp4',
@@ -454,7 +455,10 @@ check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.
     bridge: {
       platform: 'win32',
       ready: async () => true,
-      saveInventoryFile: async (name) => `C:\\Exports\\${name}`,
+      saveInventoryFile: async (name, content) => {
+        savedFiles.push({ name, content });
+        return `C:\\Exports\\${name}`;
+      },
       google: {
         status: async () => ({ configured: true, source: 'env' }),
         accounts: async () => [{
@@ -489,6 +493,21 @@ check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.
   check(
     'doublons : groupe et exemplaire conservé affichés',
     /Nettoyage des doublons/.test(doublons.text()) && /À garder/.test(doublons.text()),
+  );
+  const planButton = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Plan lisible (HTML)'),
+  );
+  check('doublons : plan lisible exportable avant suppression', Boolean(planButton));
+  if (planButton) await doublons.click(planButton);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const planFile = savedFiles.find((file) => file.name.startsWith('plan-doublons-'));
+  check(
+    'doublons : document HTML du plan enregistré',
+    Boolean(planFile) && planFile.name.endsWith('.html')
+      && planFile.content.includes('À GARDER')
+      && planFile.content.includes('À SUPPRIMER — À VÉRIFIER')
+      && planFile.content.includes('Film Final.mp4'),
+    planFile?.name ?? 'aucun fichier',
   );
   const launch = [...doublons.doc.querySelectorAll('button')].find((button) =>
     (button.textContent ?? '').includes('Mettre à la corbeille…'),

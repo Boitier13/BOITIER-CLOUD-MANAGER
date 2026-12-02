@@ -104,6 +104,12 @@ L’écran **Inventaire** enchaîne les deux temps :
    Drive → Google Drive → MEGA**, puis l’ordre de priorité de vos comptes
    (de `boitierecup` à `firstboitier1+5`).
 
+Avant de supprimer quoi que ce soit, deux boutons exportent ce plan dans un
+document à relire chez vous : **Plan lisible (HTML)** — groupes « À GARDER » /
+« À SUPPRIMER — À VÉRIFIER », chemins complets, cases à cocher, ouvrable dans
+le navigateur ou Word (PDF/DOCX) — et **Plan CSV (Excel)** pour tableur.
+L’export couvre tout le plan, pas seulement le lot sélectionné.
+
 Le nettoyage commence par un lot de test de **10 copies**. Chaque fichier est
 relu chez son fournisseur juste avant l’opération ; si le nom, la taille ou
 la date ont changé, ou si l’exemplaire à conserver n’est plus confirmé, la
@@ -583,6 +589,7 @@ npm run desktop:test      # 230 contrôles : OAuth/PKCE, coffre chiffré, quota,
                           # conversions de fichiers, coffre protégé contre
                           # la perte de comptes), inventaire et
                           # nettoyage des doublons (priorités, revérifications,
+                          # plan lisible CSV/HTML exporté avant suppression,
                           # corbeille MEGA non définitive, refus sur écart) —
                           # sans réseau, faux Google
 npm run verify:interface  # les écrans sans compte, avec un compte simulé,
@@ -715,6 +722,8 @@ la cause certaine. Les mesures prises pour réduire le travail de fond sont :
 - les sessions MEGA inutilisées sont libérées localement (deux conservées en
   règle générale, davantage si des opérations actives les retiennent) ;
 - les récents MEGA sont traités un compte à la fois, avec 1,5 s entre lectures.
+
+**0.26.0 — Plan des doublons lisible :** l’écran Inventaire exporte désormais le plan complet des doublons dans un document à relire avant toute suppression — HTML autonome (groupes « À GARDER » / « À SUPPRIMER — À VÉRIFIER », chemins complets, recherche, filtres, cases à cocher, convertible en PDF/DOCX via le navigateur ou Word) et CSV pour Excel/LibreOffice. Un inventaire partiel est signalé dans le document lui-même.
 
 **0.25.0 — Nettoyage des doublons :** après un inventaire complet, BCM repère les doublons probables (même nom normalisé et même taille), conserve l’exemplaire prioritaire (TeraBox, puis Shadow Drive, Google Drive, MEGA) et peut mettre les copies sélectionnées à la corbeille par lots contrôlés, à commencer par un test de 10 fichiers. Chaque fichier est relu avant l’opération, un rapport CSV consigne les réussites, ignorés et échecs, et aucune suppression définitive n’est proposée. Les comptes Google doivent être reconnectés une fois pour autoriser la corbeille ; pensez à ajouter le périmètre `auth/drive` dans Google Cloud.
 
