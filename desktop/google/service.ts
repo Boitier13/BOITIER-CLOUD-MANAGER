@@ -29,10 +29,15 @@ import {
   readItem,
   readQuota,
   searchFiles,
+  trashFile,
   type DriveItem,
   type DriveQuota,
 } from './drive.ts';
 import type { StoredAccount, StoredClient, Vault, VaultReport } from './vault.ts';
+import {
+  assertExpectedRemoteFile,
+  type ExpectedRemoteFile,
+} from '../remote-trash.ts';
 
 export type AccountView = {
   accountId: string;
@@ -258,6 +263,38 @@ export class GoogleService {
     const query = term.trim();
     if (query.length < 2) return [];
     return searchFiles(this.endpoints, await this.token(accountId), query);
+  }
+
+  /** Relit un fichier précis avant un nettoyage de doublons. */
+  async inspect(accountId: string, fileId: string): Promise<DriveItem> {
+    if (!fileId || fileId === 'root') throw new Error('Fichier Google Drive mal désigné.');
+    return readItem(this.endpoints, await this.token(accountId), fileId);
+  }
+
+  /**
+   * Met un fichier à la corbeille Drive, et seulement à la corbeille.
+   *
+   * Le fichier est relu ici même : si le nom, la taille ou la date ont changé
+   * depuis l'inventaire, rien n'est touché. Un jeton obtenu avec l'ancien
+   * périmètre lecture seule sera refusé par Google ; le message invite alors
+   * à reconnecter le compte, ce qui redemande le consentement.
+   */
+  async trash(request: {
+    accountId: string;
+    fileId: string;
+    expected: ExpectedRemoteFile;
+  }): Promise<{ trashed: true; name: string }> {
+    if (!request.fileId || request.fileId === 'root') {
+      throw new Error('Fichier Google Drive mal désigné.');
+    }
+    const token = await this.token(request.accountId);
+    const before = await readItem(this.endpoints, token, request.fileId);
+    assertExpectedRemoteFile(before, request.expected, 'Google Drive');
+    const after = await trashFile(this.endpoints, token, request.fileId);
+    if (!after.trashed || after.id !== before.id) {
+      throw new Error('Google Drive n’a pas confirmé la mise à la corbeille.');
+    }
+    return { trashed: true, name: before.name };
   }
 
   /**

@@ -58,13 +58,20 @@ function joinRemotePath(parent: string, name: string): string {
   return parent === '/' ? `/${name}` : `${parent}/${name}`;
 }
 
-function errorEntry(account: Account, path: string, message: string): InventoryEntry {
+function errorEntry(
+  account: Account,
+  path: string,
+  message: string,
+  remoteAccountId = '',
+): InventoryEntry {
   const provider = PROVIDERS[account.provider];
   return {
     provider: account.provider,
     providerName: provider.name,
     accountName: account.name,
     accountEmail: account.email,
+    remoteId: '',
+    remoteAccountId,
     path,
     parentPath: path === '/' ? '' : path.slice(0, path.lastIndexOf('/')) || '/',
     name: path === '/' ? '(Racine)' : (path.split('/').filter(Boolean).pop() ?? path),
@@ -77,7 +84,12 @@ function errorEntry(account: Account, path: string, message: string): InventoryE
   };
 }
 
-function toEntry(account: Account, file: GoogleFile, path: string): InventoryEntry {
+function toEntry(
+  account: Account,
+  file: GoogleFile,
+  path: string,
+  remoteAccountId: string,
+): InventoryEntry {
   const provider = PROVIDERS[account.provider];
   const parentPath = path.slice(0, path.lastIndexOf('/')) || '/';
   return {
@@ -85,6 +97,8 @@ function toEntry(account: Account, file: GoogleFile, path: string): InventoryEnt
     providerName: provider.name,
     accountName: account.name,
     accountEmail: account.email,
+    remoteId: file.id,
+    remoteAccountId,
     path,
     parentPath,
     name: file.name,
@@ -163,6 +177,8 @@ export async function collectInventory(
         providerName: PROVIDERS[account.provider].name,
         accountName: account.name,
         accountEmail: account.email,
+        remoteId: 'root',
+        remoteAccountId: remoteId,
         path: '/',
         parentPath: '',
         name: '(Racine)',
@@ -202,6 +218,7 @@ export async function collectInventory(
             account,
             folder.path,
             `Dossier illisible : ${messageLisible(cause) || 'le fournisseur a refusé la lecture.'}`,
+            remoteId,
           ),
         );
         foldersRead += 1;
@@ -221,6 +238,7 @@ export async function collectInventory(
               account,
               folder.path,
               `Limite de sécurité atteinte (${MAX_INVENTORY_ENTRIES} lignes) : inventaire interrompu pour ce compte.`,
+              remoteId,
             ),
           );
           accountStopped = true;
@@ -228,7 +246,7 @@ export async function collectInventory(
         }
         const childPath = joinRemotePath(folder.path, child.name || 'Sans nom');
         if (child.kind === 'folder') {
-          if (options.includeFolders) add(toEntry(account, child, childPath));
+          if (options.includeFolders) add(toEntry(account, child, childPath, remoteId));
           if (folder.ancestors.has(child.id)) {
             // Cycle (dossier partagé qui se contient lui-même) : on le signale
             // sur la ligne du dossier plutôt que de tourner indéfiniment.
@@ -243,7 +261,7 @@ export async function collectInventory(
           }
           if (folder.depth + 1 > MAX_INVENTORY_DEPTH) {
             add(
-              errorEntry(account, childPath, `Profondeur maximale (${MAX_INVENTORY_DEPTH}) atteinte : sous-dossiers non parcourus.`),
+              errorEntry(account, childPath, `Profondeur maximale (${MAX_INVENTORY_DEPTH}) atteinte : sous-dossiers non parcourus.`, remoteId),
             );
             continue;
           }
@@ -254,7 +272,7 @@ export async function collectInventory(
             ancestors: new Set([...folder.ancestors, child.id]),
           });
         } else if (options.includeFiles) {
-          add(toEntry(account, child, childPath));
+          add(toEntry(account, child, childPath, remoteId));
         }
       }
       publish(account, accountIndex, folder.path, foldersRead);

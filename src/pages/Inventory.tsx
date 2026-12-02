@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   FileSpreadsheet,
   FileText,
   FolderTree,
+  ListChecks,
   Loader2,
   Play,
+  ShieldCheck,
   Square,
+  Trash2,
   TriangleAlert,
+  XCircle,
 } from 'lucide-react';
 import { PROVIDERS, type Account } from '../data/catalog';
 import { useStore } from '../store';
@@ -16,7 +21,8 @@ import { ProviderMark } from '../components/visuals';
 import { useToast } from '../components/toast';
 import { getBridge, isDesktop } from '../lib/bridge';
 import { isRealAccount, realAccountId } from '../lib/google';
-import { formatBytes, formatDecimal } from '../lib/format';
+import { inspectAccountFile, trashAccountFile } from '../lib/cloud';
+import { formatBytes, formatDate, formatDecimal } from '../lib/format';
 import { useMegaAccountSync } from '../hooks/useMega';
 import { useShadowAccountSync } from '../hooks/useShadow';
 import { useTeraBoxSync } from '../hooks/useTeraBox';
@@ -28,6 +34,17 @@ import {
   summarizeInventory,
   type InventoryEntry,
 } from '../lib/inventoryFormat';
+import { Modal } from '../components/Modal';
+import {
+  buildDuplicatePlan,
+  type DuplicateCandidate,
+} from '../lib/duplicates';
+import {
+  duplicateCleanupReportToCsv,
+  executeDuplicateCleanup,
+  type DuplicateCleanupProgress,
+  type DuplicateCleanupResult,
+} from '../lib/duplicateCleanup';
 
 /**
  * Écran « Inventaire » : export de la liste des dossiers et fichiers de tous
@@ -39,6 +56,11 @@ import {
  * - un **rapport HTML autonome** qui s'ouvre dans le navigateur (recherche,
  *   filtres, arborescence dépliable), s'imprime en PDF, et s'ouvre dans Word
  *   pour être enregistré en `.docx`.
+ *
+ * Après un inventaire complet, l'écran propose aussi un nettoyage des
+ * doublons probables : un exemplaire est conservé selon la priorité
+ * TeraBox → Shadow Drive → Google Drive → MEGA, et les copies choisies sont
+ * mises à la corbeille une par une, après relecture de leurs métadonnées.
  */
 
 function downloadInBrowser(filename: string, content: string, mime: string): void {
@@ -93,6 +115,19 @@ export function Inventory() {
   const [saving, setSaving] = useState<'csv' | 'html' | null>(null);
   const desktop = isDesktop();
 
+  /* Nettoyage des doublons : sélection, exécution et rapport. */
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [cleanupResults, setCleanupResults] = useState<DuplicateCleanupResult[]>([]);
+  const [cleanupRunning, setCleanupRunning] = useState(false);
+  const [cleanupProgress, setCleanupProgress] = useState<DuplicateCleanupProgress | null>(null);
+  const [cleanupCancelled, setCleanupCancelled] = useState(false);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const [visibleGroups, setVisibleGroups] = useState(100);
+  const [savingCleanupReport, setSavingCleanupReport] = useState(false);
+  const cleanupCancelRef = useRef(false);
+
   // Si la sélection par défaut est active, elle suit les comptes qui se
   // connectent après l'ouverture de l'écran ; une sélection manuelle, elle,
   // ne retient que les comptes encore présents.
@@ -123,6 +158,65 @@ export function Inventory() {
     [entries],
   );
 
+  const duplicatePlan = useMemo(
+    () => (entries ? buildDuplicatePlan(entries) : null),
+    [entries],
+  );
+  const cleanupByCandidate = useMemo(
+    () => new Map(cleanupResults.map((result) => [result.candidateId, result])),
+    [cleanupResults],
+  );
+  /** Retrouve le candidat d'une copie affichée sans recherche répétée dans le plan. */
+  const candidateByEntry = useMemo(
+    () =>
+      new Map(
+        (duplicatePlan?.candidates ?? []).map((item) => [item.candidate, item] as const),
+      ),
+    [duplicatePlan],
+  );
+  const selectedCandidates = useMemo(
+    () =>
+      (duplicatePlan?.candidates ?? []).filter(
+        (item) =>
+          selectedCandidateIds.has(item.id) &&
+          cleanupByCandidate.get(item.id)?.status !== 'trashed',
+      ),
+    [duplicatePlan, selectedCandidateIds, cleanupByCandidate],
+  );
+  const selectedBytes = useMemo(
+    () => selectedCandidates.reduce((total, item) => total + item.candidate.size, 0),
+    [selectedCandidates],
+  );
+  const cleanupCounts = useMemo(
+    () => ({
+      trashed: cleanupResults.filter((result) => result.status === 'trashed').length,
+      skipped: cleanupResults.filter((result) => result.status === 'skipped').length,
+      errors: cleanupResults.filter((result) => result.status === 'error').length,
+      bytes: cleanupResults
+        .filter((result) => result.status === 'trashed')
+        .reduce((total, result) => total + result.candidate.size, 0),
+    }),
+    [cleanupResults],
+  );
+  const selectedByProvider = useMemo(() => {
+    const counts = new Map<
+      string,
+      { provider: string; name: string; count: number; bytes: number }
+    >();
+    for (const item of selectedCandidates) {
+      const current = counts.get(item.candidate.provider) ?? {
+        provider: item.candidate.provider,
+        name: item.candidate.providerName,
+        count: 0,
+        bytes: 0,
+      };
+      current.count += 1;
+      current.bytes += item.candidate.size;
+      counts.set(item.candidate.provider, current);
+    }
+    return [...counts.values()];
+  }, [selectedCandidates]);
+
   const toggleAccount = (account: Account) => {
     const next = new Set(selectedIds);
     if (next.has(account.id)) next.delete(account.id);
@@ -130,7 +224,123 @@ export function Inventory() {
     setSelected([...next]);
   };
 
+  const selectCandidateBatch = (count: number | 'all') => {
+    if (!duplicatePlan || cleanupRunning) return;
+    const available = duplicatePlan.candidates.filter(
+      (item) => cleanupByCandidate.get(item.id)?.status !== 'trashed',
+    );
+    const chosen = count === 'all' ? available : available.slice(0, count);
+    setSelectedCandidateIds(new Set(chosen.map((item) => item.id)));
+  };
+
+  const toggleCandidate = (item: DuplicateCandidate) => {
+    if (cleanupRunning || cleanupByCandidate.get(item.id)?.status === 'trashed') return;
+    setSelectedCandidateIds((current) => {
+      const next = new Set(current);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
+
+  const runCleanup = async () => {
+    if (!selectedCandidates.length || cleanupRunning || wasCancelled) return;
+    setConfirmCleanup(false);
+    cleanupCancelRef.current = false;
+    setCleanupRunning(true);
+    setCleanupProgress(null);
+    setCleanupCancelled(false);
+    try {
+      const outcome = await executeDuplicateCleanup(selectedCandidates, {
+        inspect: inspectAccountFile,
+        trash: trashAccountFile,
+        shouldCancel: () => cleanupCancelRef.current,
+        onProgress: (progress) => {
+          setCleanupProgress(progress);
+          if (progress.result) {
+            const result = progress.result;
+            setCleanupResults((current) => {
+              const merged = new Map(
+                current.map((item) => [item.candidateId, item]),
+              );
+              merged.set(result.candidateId, result);
+              return [...merged.values()];
+            });
+          }
+        },
+      });
+      setCleanupResults((current) => {
+        const merged = new Map(current.map((result) => [result.candidateId, result]));
+        for (const result of outcome.results) merged.set(result.candidateId, result);
+        return [...merged.values()];
+      });
+      const trashed = new Set(
+        outcome.results
+          .filter((result) => result.status === 'trashed')
+          .map((result) => result.candidateId),
+      );
+      if (trashed.size) {
+        setSelectedCandidateIds(
+          (current) => new Set([...current].filter((id) => !trashed.has(id))),
+        );
+      }
+      setCleanupCancelled(outcome.cancelled);
+      const errors = outcome.results.filter((result) => result.status === 'error').length;
+      const skipped = outcome.results.filter((result) => result.status === 'skipped').length;
+      if (outcome.cancelled) {
+        toast.push('Nettoyage arrêté : le rapport conserve le détail du lot', 'warn');
+      } else if (errors || skipped) {
+        toast.push(
+          `Nettoyage terminé : ${formatDecimal(trashed.size)} à la corbeille, ${formatDecimal(skipped)} ignorée(s), ${formatDecimal(errors)} échec(s)`,
+          'warn',
+        );
+      } else {
+        toast.push(`${formatDecimal(trashed.size)} copie(s) mise(s) à la corbeille`, 'ok');
+      }
+    } catch (cause) {
+      toast.push(
+        cause instanceof Error ? cause.message : 'Le nettoyage des doublons a échoué',
+        'error',
+      );
+    } finally {
+      setCleanupRunning(false);
+      setCleanupProgress(null);
+    }
+  };
+
+  const saveCleanupReport = async () => {
+    if (!cleanupResults.length) return;
+    setSavingCleanupReport(true);
+    try {
+      const now = new Date();
+      const pad = (value: number) => String(value).padStart(2, '0');
+      const filename =
+        `rapport-nettoyage-doublons-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+        `-${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+      const content = duplicateCleanupReportToCsv(cleanupResults, now);
+      const bridge = getBridge();
+      if (bridge?.saveInventoryFile) {
+        const path = await bridge.saveInventoryFile(filename, content);
+        if (path) toast.push(`Rapport de nettoyage enregistré : ${path}`, 'ok');
+      } else {
+        downloadInBrowser(filename, content, 'text/csv');
+        toast.push(`Rapport téléchargé : ${filename}`, 'ok');
+      }
+    } catch (cause) {
+      toast.push(
+        cause instanceof Error ? cause.message : 'Enregistrement du rapport impossible',
+        'error',
+      );
+    } finally {
+      setSavingCleanupReport(false);
+    }
+  };
+
   const startScan = async () => {
+    if (cleanupRunning) {
+      toast.push('Arrêtez d’abord le nettoyage des doublons en cours', 'warn');
+      return;
+    }
     if (!desktop) {
       toast.push('Inventaire disponible dans l’application Windows', 'warn');
       return;
@@ -145,10 +355,16 @@ export function Inventory() {
       return;
     }
     cancelRef.current = false;
+    cleanupCancelRef.current = true;
     setScanning(true);
     setEntries(null);
     setWasCancelled(false);
     setProgress(null);
+    setSelectedCandidateIds(new Set());
+    setCleanupResults([]);
+    setCleanupProgress(null);
+    setCleanupCancelled(false);
+    setVisibleGroups(100);
     try {
       const result = await collectInventory(chosen, {
         includeFolders,
@@ -159,6 +375,14 @@ export function Inventory() {
       setEntries(result.entries);
       setGeneratedAt(new Date());
       setWasCancelled(result.cancelled);
+      if (!result.cancelled) {
+        // Premier lot prudent par défaut : dix copies, pas davantage. Le plan
+        // complet reste visible et peut être sélectionné ensuite.
+        const plan = buildDuplicatePlan(result.entries);
+        setSelectedCandidateIds(
+          new Set(plan.candidates.slice(0, 10).map((item) => item.id)),
+        );
+      }
       if (result.cancelled) {
         toast.push('Inventaire interrompu : le résultat partiel peut être exporté', 'warn');
       } else {
@@ -215,7 +439,9 @@ export function Inventory() {
           <p className="page-subtitle">
             La liste complète des dossiers et fichiers de vos clouds, compte par compte,
             avec leur chemin, leur taille et leur date de modification. Seules les
-            métadonnées sont lues : <b>aucun fichier n’est téléchargé</b>.
+            métadonnées sont lues : <b>aucun fichier n’est téléchargé</b>. Après un
+            inventaire complet, les doublons probables peuvent être envoyés à la
+            corbeille par petits lots contrôlés.
           </p>
         </div>
         <div className="page-head__actions">
@@ -519,6 +745,230 @@ export function Inventory() {
             </div>
           ) : null}
 
+          {duplicatePlan ? (
+            <section className="settings-group duplicate-cleanup">
+              <div className="settings-group__head">
+                <ListChecks size={13} />
+                <span className="settings-group__title">Nettoyage des doublons</span>
+                <span className="badge">Corbeille uniquement</span>
+              </div>
+
+              <div style={{ padding: 16 }}>
+                <p style={{ color: 'var(--text-3)', fontSize: 13, lineHeight: 1.6 }}>
+                  Doublons <b>probables</b> : même nom normalisé et même taille exacte.
+                  L’exemplaire conservé suit la priorité <b>TeraBox → Shadow Drive →
+                  Google Drive → MEGA</b>, puis l’ordre de comptes que vous avez indiqué.
+                  Avant chaque envoi à la corbeille, BCM relit la copie et l’exemplaire
+                  conservé ; si le nom, la taille ou la date ont changé, la copie est
+                  ignorée. BCM ne vide jamais les corbeilles.
+                </p>
+
+                {wasCancelled ? (
+                  <div className="callout callout--warn" style={{ marginTop: 12 }}>
+                    <TriangleAlert size={14} />
+                    <span>
+                      Nettoyage désactivé sur un inventaire partiel : relancez un
+                      inventaire complet avant de supprimer quoi que ce soit.
+                    </span>
+                  </div>
+                ) : duplicatePlan.candidateCount === 0 ? (
+                  <div className="callout" style={{ marginTop: 12 }}>
+                    <CheckCircle2 size={14} />
+                    <span>Aucun doublon probable exploitable dans cet inventaire.</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="inventory-stats" style={{ marginTop: 14 }}>
+                      <div className="inventory-stat">
+                        <b>{formatDecimal(duplicatePlan.groups.length)}</b>
+                        <span>groupe(s)</span>
+                      </div>
+                      <div className="inventory-stat">
+                        <b>{formatDecimal(duplicatePlan.candidateCount)}</b>
+                        <span>copie(s) repérée(s)</span>
+                      </div>
+                      <div className="inventory-stat">
+                        <b>{formatBytes(duplicatePlan.potentialBytes)}</b>
+                        <span>gain potentiel</span>
+                      </div>
+                      <div className="inventory-stat">
+                        <b>{formatDecimal(selectedCandidates.length)}</b>
+                        <span>copie(s) sélectionnée(s)</span>
+                      </div>
+                      <div className="inventory-stat">
+                        <b>{formatBytes(selectedBytes)}</b>
+                        <span>lot sélectionné</span>
+                      </div>
+                    </div>
+
+                    <div className="duplicate-controls">
+                      <span style={{ color: 'var(--text-3)', fontSize: 13 }}>
+                        Commencez par le lot de test de 10 copies, contrôlez les
+                        corbeilles des clouds, puis continuez par lots.
+                      </span>
+                      <span style={{ flex: 1 }} />
+                      <button type="button" className="btn btn--sm" disabled={cleanupRunning} onClick={() => selectCandidateBatch(10)}>
+                        Test : 10
+                      </button>
+                      <button type="button" className="btn btn--sm" disabled={cleanupRunning} onClick={() => selectCandidateBatch(50)}>
+                        Lot : 50
+                      </button>
+                      <button type="button" className="btn btn--sm" disabled={cleanupRunning} onClick={() => selectCandidateBatch('all')}>
+                        Tout sélectionner
+                      </button>
+                      <button type="button" className="btn btn--sm btn--ghost" disabled={cleanupRunning} onClick={() => setSelectedCandidateIds(new Set())}>
+                        Aucune
+                      </button>
+                      {cleanupRunning ? (
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          onClick={() => { cleanupCancelRef.current = true; }}
+                        >
+                          <Square size={13} /> Arrêter
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn--danger"
+                          disabled={!selectedCandidates.length}
+                          onClick={() => setConfirmCleanup(true)}
+                        >
+                          <Trash2 size={14} /> Mettre à la corbeille…
+                        </button>
+                      )}
+                    </div>
+
+                    {cleanupRunning || cleanupProgress ? (
+                      <div className="duplicate-progress" aria-live="polite">
+                        <div style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
+                          {cleanupRunning ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
+                          <b>
+                            {cleanupProgress
+                              ? `${formatDecimal(cleanupProgress.current)} / ${formatDecimal(cleanupProgress.total)} copie(s) traitée(s)`
+                              : 'Nettoyage des doublons'}
+                          </b>
+                          {cleanupProgress ? (
+                            <span style={{ color: 'var(--text-3)', minWidth: 0 }}>
+                              {cleanupProgress.item.candidate.providerName} · {cleanupProgress.item.candidate.path}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="update-bar" style={{ maxWidth: 'none', marginTop: 10 }}>
+                          <span
+                            className="update-bar__fill"
+                            style={{
+                              width: cleanupProgress?.total
+                                ? `${Math.min(100, (cleanupProgress.current / cleanupProgress.total) * 100)}%`
+                                : '0%',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {cleanupCancelled ? (
+                      <div className="callout callout--warn" style={{ marginTop: 12 }}>
+                        <TriangleAlert size={14} />
+                        <span>Nettoyage arrêté par vous : seules les copies déjà confirmées par les clouds sont à la corbeille.</span>
+                      </div>
+                    ) : null}
+
+                    <div className="duplicate-groups">
+                      {duplicatePlan.groups.slice(0, visibleGroups).map((group) => (
+                        <div className="duplicate-group" key={group.id}>
+                          <div className="duplicate-group__head">
+                            <span className="badge">Groupe {group.id}</span>
+                            <b title={group.name}>{group.name}</b>
+                            <span>{formatBytes(group.size)} par fichier</span>
+                            <span style={{ flex: 1 }} />
+                            <span>{formatBytes(group.potentialBytes)} récupérables</span>
+                          </div>
+
+                          <div className="duplicate-entry duplicate-entry--keeper">
+                            <span className="badge badge--ok"><ShieldCheck size={11} /> À garder</span>
+                            <div className="duplicate-entry__main">
+                              <span className="duplicate-entry__path" title={group.keeper.path}>{group.keeper.path}</span>
+                              <span className="duplicate-entry__meta">
+                                {group.keeper.providerName} · {group.keeper.accountName}
+                                {group.keeper.accountEmail && group.keeper.accountEmail !== group.keeper.accountName ? ` · ${group.keeper.accountEmail}` : ''}
+                                {group.keeper.modified ? ` · modifié le ${formatDate(group.keeper.modified)}` : ''}
+                              </span>
+                            </div>
+                          </div>
+
+                          {group.candidates.map((candidate) => {
+                            const item = candidateByEntry.get(candidate);
+                            if (!item) return null;
+                            const result = cleanupByCandidate.get(item.id);
+                            const trashed = result?.status === 'trashed';
+                            return (
+                              <div className="duplicate-entry" key={item.id}>
+                                <Checkbox
+                                  checked={selectedCandidateIds.has(item.id)}
+                                  mixed={false}
+                                  label={`Sélectionner ${candidate.path}`}
+                                  onChange={() => toggleCandidate(item)}
+                                />
+                                <span className="badge badge--warn">À la corbeille</span>
+                                <div className="duplicate-entry__main">
+                                  <span className="duplicate-entry__path" title={candidate.path}>{candidate.path}</span>
+                                  <span className="duplicate-entry__meta">
+                                    {candidate.providerName} · {candidate.accountName}
+                                    {candidate.accountEmail && candidate.accountEmail !== candidate.accountName ? ` · ${candidate.accountEmail}` : ''}
+                                    {candidate.modified ? ` · modifié le ${formatDate(candidate.modified)}` : ''}
+                                  </span>
+                                  {result && result.status !== 'trashed' ? (
+                                    <span className="duplicate-entry__message">{result.message}</span>
+                                  ) : null}
+                                </div>
+                                {result ? (
+                                  <span className={`badge ${trashed ? 'badge--ok' : result.status === 'skipped' ? 'badge--warn' : 'badge--danger'}`}>
+                                    {trashed ? <CheckCircle2 size={11} /> : result.status === 'skipped' ? <TriangleAlert size={11} /> : <XCircle size={11} />}
+                                    {trashed ? 'À la corbeille' : result.status === 'skipped' ? 'Ignorée' : 'Échec'}
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+
+                    {visibleGroups < duplicatePlan.groups.length ? (
+                      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+                        <button type="button" className="btn" onClick={() => setVisibleGroups((value) => value + 100)}>
+                          Afficher 100 groupes de plus ({formatDecimal(duplicatePlan.groups.length - visibleGroups)} restants)
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {cleanupResults.length ? (
+                      <div className="duplicate-results">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <b>Résultat du nettoyage</b>
+                          <span className="badge badge--ok">{formatDecimal(cleanupCounts.trashed)} à la corbeille · {formatBytes(cleanupCounts.bytes)}</span>
+                          <span className="badge badge--warn">{formatDecimal(cleanupCounts.skipped)} ignorée(s)</span>
+                          <span className="badge badge--danger">{formatDecimal(cleanupCounts.errors)} échec(s)</span>
+                          <span style={{ flex: 1 }} />
+                          <button type="button" className="btn btn--sm" disabled={savingCleanupReport} onClick={() => void saveCleanupReport()}>
+                            {savingCleanupReport ? <Loader2 size={13} className="spin" /> : <FileSpreadsheet size={13} />}
+                            Rapport CSV
+                          </button>
+                        </div>
+                        <p style={{ color: 'var(--text-3)', fontSize: 13, lineHeight: 1.55, marginTop: 8 }}>
+                          Contrôlez les corbeilles des clouds concernés, puis relancez un
+                          inventaire : les copies traitées ne doivent plus apparaître.
+                          Ne videz les corbeilles qu’après ce contrôle.
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </section>
+          ) : null}
+
           <div className="panel" style={{ padding: 16, marginTop: 12 }}>
             <p style={{ fontWeight: 600, marginBottom: 6 }}>Que faire des fichiers obtenus ?</p>
             <ul style={{ color: 'var(--text-3)', fontSize: 13, lineHeight: 1.65 }}>
@@ -557,6 +1007,72 @@ export function Inventory() {
             </div>
           </div>
         </section>
+      ) : null}
+
+      {confirmCleanup ? (
+        <Modal
+          title="Mettre ces copies à la corbeille ?"
+          description="Chaque fichier sera relu chez son fournisseur juste avant l’opération. Si ses métadonnées ont changé, il sera ignoré."
+          icon={<Trash2 size={16} />}
+          onClose={() => setConfirmCleanup(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setConfirmCleanup(false)}>
+                Annuler
+              </button>
+              <button type="button" className="btn btn--danger" onClick={() => void runCleanup()}>
+                <Trash2 size={14} />
+                Mettre {formatDecimal(selectedCandidates.length)} fichier(s) à la corbeille
+              </button>
+            </>
+          }
+        >
+          <div className="folder-plan">
+            <ShieldCheck size={16} />
+            <span>
+              <b>{formatDecimal(selectedCandidates.length)} copie(s)</b> ·{' '}
+              {formatBytes(selectedBytes)} · corbeille uniquement, aucune suppression
+              définitive et aucun vidage de corbeille par BCM.
+            </span>
+          </div>
+          <div className="folder-plan__tree">
+            {selectedByProvider.map((item) => (
+              <div className="folder-plan__entry" key={item.provider}>
+                {item.name} : {formatDecimal(item.count)} fichier(s) · {formatBytes(item.bytes)}
+              </div>
+            ))}
+          </div>
+          <div className="callout callout--warn">
+            <TriangleAlert size={14} />
+            <span>
+              Les doublons sont probables (même nom normalisé et même taille), pas
+              prouvés par le contenu.
+              {selectedByProvider.some((item) => item.provider === 'gdrive') ? (
+                <>
+                  {' '}
+                  Google Drive peut demander de reconnecter le compte pour autoriser
+                  cette nouvelle action.
+                </>
+              ) : null}
+              {selectedByProvider.some((item) => item.provider === 'shadow') ? (
+                <>
+                  {' '}
+                  Shadow Drive : la suppression WebDAV rejoint la corbeille du
+                  serveur uniquement si l’application « fichiers supprimés » y est
+                  active — contrôlez cette corbeille juste après le lot de test,
+                  avant tout lot suivant.
+                </>
+              ) : null}
+              {selectedByProvider.some((item) => item.provider === 'terabox') ? (
+                <>
+                  {' '}
+                  TeraBox utilise son interface Web non officielle et peut exiger
+                  une vérification sur son site.
+                </>
+              ) : null}
+            </span>
+          </div>
+        </Modal>
       ) : null}
     </div>
   );

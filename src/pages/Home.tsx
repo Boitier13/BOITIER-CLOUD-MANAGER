@@ -140,8 +140,9 @@ export function Home({ onNavigate, onOpenEntry, onAddAccount }: HomeProps) {
             <p className="empty__title">Aucun compte connecté</p>
             <p className="empty__text">
               Connectez votre compte Google pour explorer vos fichiers depuis cette fenêtre.
-              L’application demande uniquement l’autorisation de <b>lire</b> : elle ne peut
-              ni modifier, ni déplacer, ni supprimer quoi que ce soit chez Google.
+              L’application lit et télécharge vos fichiers ; sa seule écriture
+              possible est la mise à la corbeille d’un doublon que vous confirmez
+              dans l’écran Inventaire, jamais une suppression définitive.
             </p>
             <div className="empty__actions">
               <button
@@ -192,7 +193,7 @@ export function Home({ onNavigate, onOpenEntry, onAddAccount }: HomeProps) {
               {[
                 ['Aucun mot de passe', 'La connexion se fait dans votre navigateur, jamais ici.'],
                 ['Jeton chiffré', 'L’autorisation est chiffrée par Windows (DPAPI).'],
-                ['Lecture seule', 'Aucune écriture n’est possible dans votre Drive.'],
+                ['Corbeille contrôlée', 'Seuls les doublons confirmés dans Inventaire peuvent être mis à la corbeille.'],
               ].map(([title, text]) => (
                 <div className="list-row" key={title}>
                   <span className="list-row__main">

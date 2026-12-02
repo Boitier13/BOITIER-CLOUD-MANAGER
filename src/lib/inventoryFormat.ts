@@ -14,6 +14,13 @@ export interface InventoryEntry {
   providerName: string;
   accountName: string;
   accountEmail: string;
+  /**
+   * Identifiants distants (jamais des secrets) : ils permettent au nettoyage
+   * des doublons de retrouver exactement le fichier vu pendant l'inventaire,
+   * au lieu de se fier seulement à un chemin qui peut avoir changé.
+   */
+  remoteId?: string;
+  remoteAccountId?: string;
   /** Chemin complet dans le compte : `/Documents/Factures/2026.pdf`. */
   path: string;
   /** Chemin du dossier parent (`/` pour un élément à la racine). */
@@ -193,6 +200,8 @@ export function inventoryToCsv(entries: InventoryEntry[], generatedAt = new Date
         entry.mimeType,
         entry.status,
         entry.message,
+        entry.remoteId ?? '',
+        entry.remoteAccountId ?? '',
       ]
         .map(csvCell)
         .join(';'),

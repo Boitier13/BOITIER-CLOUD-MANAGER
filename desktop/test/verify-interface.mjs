@@ -246,7 +246,7 @@ check(
   compte.after['Google Drive'].includes('boitier.perso@gmail.com'),
   'écran du fournisseur',
 );
-check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text()));
+check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.test(compte.text()));
 
 /* --- 4. Vue « Partagés avec moi » --------------------------------------- */
 {
@@ -429,6 +429,87 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
       );
     }
   }
+}
+
+/* --- 7ter. Nettoyage des doublons : un lot contrôlé ---------------------- */
+{
+  const trashCalls = [];
+  const filesById = {
+    keeper: {
+      id: 'keeper', name: 'Film Final.mp4', kind: 'file', mimeType: 'video/mp4',
+      size: 100, modified: '2026-01-01T00:00:00.000Z',
+    },
+    copy: {
+      id: 'copy', name: 'film-final.mp4', kind: 'file', mimeType: 'video/mp4',
+      size: 100, modified: '2026-01-01T00:00:00.000Z',
+    },
+    folder: {
+      id: 'folder', name: 'Films', kind: 'folder',
+      mimeType: 'application/vnd.google-apps.folder', size: 0,
+      modified: '2026-01-01T00:00:00.000Z',
+    },
+  };
+  const doublons = await parcours({
+    label: 'nettoyage doublons',
+    bridge: {
+      platform: 'win32',
+      ready: async () => true,
+      saveInventoryFile: async (name) => `C:\\Exports\\${name}`,
+      google: {
+        status: async () => ({ configured: true, source: 'env' }),
+        accounts: async () => [{
+          accountId: 'g-dup', name: 'Boitier', email: 'boitierfirst7@gmail.com',
+          usedBytes: 100, quotaBytes: 1000, status: 'connected',
+        }],
+        onDownload: () => () => {},
+        list: async (_accountId, folderId) => folderId === 'root'
+          ? [filesById.keeper, filesById.folder]
+          : folderId === 'folder' ? [filesById.copy] : [],
+        search: async () => [],
+        shared: async () => [],
+        recent: async () => [],
+        download: async () => {},
+        inspect: async (_accountId, fileId) => filesById[fileId],
+        trash: async (request) => {
+          trashCalls.push(request);
+          return { trashed: true, name: request.expected.name };
+        },
+      },
+    },
+  });
+  const inventory = [...doublons.doc.querySelectorAll('.nav-item')].find((button) =>
+    (button.textContent ?? '').includes('Inventaire'),
+  );
+  if (inventory) await doublons.click(inventory);
+  const start = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Lancer l’inventaire'),
+  );
+  if (start) await doublons.click(start);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  check(
+    'doublons : groupe et exemplaire conservé affichés',
+    /Nettoyage des doublons/.test(doublons.text()) && /À garder/.test(doublons.text()),
+  );
+  const launch = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Mettre à la corbeille…'),
+  );
+  check('doublons : lot de test sélectionné par défaut', Boolean(launch) && !launch.disabled);
+  if (launch) await doublons.click(launch);
+  const confirm = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Mettre 1 fichier(s) à la corbeille'),
+  );
+  check('doublons : confirmation explicite demandée', Boolean(confirm));
+  if (confirm) await doublons.click(confirm);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  check(
+    'doublons : une seule copie envoyée à la corbeille simulée',
+    trashCalls.length === 1 && trashCalls[0]?.fileId === 'copy',
+    `${trashCalls.length} appel(s)`,
+  );
+  check(
+    'doublons : résultat et rapport annoncés',
+    /Résultat du nettoyage/.test(doublons.text()) && /Rapport CSV/.test(doublons.text()),
+  );
 }
 
 /* --- 8bis. Dix comptes : le volet reste utilisable --------------------- */
@@ -2616,7 +2697,7 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
   check('ligne MEGA : le compte est affiché', /firstboitier2/.test(ligneTexte), ligneTexte.slice(0, 80));
   check(
     'ligne MEGA : le badge décrit ce que MEGA permet vraiment',
-    /Lecture et envoi/.test(ligneTexte) && !/Lecture seule/.test(ligneTexte),
+    /Lecture, envoi \+ corbeille/.test(ligneTexte) && !/Lecture seule/.test(ligneTexte),
     ligneTexte.slice(0, 120),
   );
 
@@ -2703,7 +2784,7 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
     `${nuage.doc.querySelectorAll('.account-row').length} ligne(s)`,
   );
 
-  // Côté Google, rien ne change : lecture seule et autorisation Google.
+  // Côté Google : lecture + corbeille contrôlée, et autorisation Google.
   const versGoogle = [...nuage.doc.querySelectorAll('.cloud-item, .nav-item')].find((button) =>
     /Google Drive/.test(button.textContent ?? ''),
   );
@@ -2712,8 +2793,8 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
   const ligneGoogle = nuage.doc.querySelector('.account-row');
   const texteGoogle = (ligneGoogle?.textContent ?? '').replace(/\s+/g, ' ');
   check(
-    'ligne Google : le badge reste « Lecture seule »',
-    /Lecture seule/.test(texteGoogle),
+    'ligne Google : le badge annonce « Lecture + corbeille »',
+    /Lecture \+ corbeille/.test(texteGoogle),
     texteGoogle.slice(0, 100),
   );
   check(

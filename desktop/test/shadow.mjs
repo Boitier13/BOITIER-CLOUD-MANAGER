@@ -28,6 +28,13 @@ const server = createServer((req, res) => {
     res.end(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${xmlRow(path, entry)}${children}</d:multistatus>`);
   } else if (req.method === 'GET' && entry.body) {
     res.writeHead(200, { 'content-length': Buffer.byteLength(entry.body) }); res.end(entry.body);
+  } else if (req.method === 'DELETE' && entry && !entry.folder) {
+    const parentPath = path.slice(0, path.lastIndexOf('/') + 1);
+    const name = path.slice(parentPath.length);
+    const parent = files[parentPath];
+    if (parent?.children) parent.children = parent.children.filter((child) => child !== name);
+    delete files[path];
+    res.writeHead(204).end();
   } else res.writeHead(405).end();
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -74,6 +81,23 @@ try {
   assert.equal((await stat(join(dir, 'Shadow Drive/empty/sous-dossier'))).isDirectory(), true);
   await assert.rejects(restored.prepareFolders('', Array(502).fill('x')), /invalide/);
   await assert.rejects(restored.list(account.accountId, Buffer.from('/remote.php/elsewhere').toString('base64url')), /hors du dossier/);
+  const inspectedShadow = await restored.inspect(account.accountId, file.id);
+  assert.equal(inspectedShadow.name, 'notes.txt');
+  await assert.rejects(
+    restored.trash({
+      accountId: account.accountId,
+      fileId: file.id,
+      expected: { name: 'notes.txt', size: inspectedShadow.size + 1, modified: inspectedShadow.modified },
+    }),
+    /taille.*changé/,
+  );
+  const trashedShadow = await restored.trash({
+    accountId: account.accountId,
+    fileId: file.id,
+    expected: { name: inspectedShadow.name, size: inspectedShadow.size, modified: inspectedShadow.modified },
+  });
+  assert.equal(trashedShadow.trashed, true);
+  await assert.rejects(restored.inspect(account.accountId, file.id), /introuvable/);
   await restored.disconnect(account.accountId);
   assert.equal((await restored.accounts()).length, 0);
   console.log('✔ Shadow Drive : coffre, sécurité, connexion, arborescence et téléchargement vérifiés');

@@ -96,7 +96,11 @@ try {
   check('écart d’état (state) présent', (auth.searchParams.get('state') ?? '').length > 10);
   check('redirection sur 127.0.0.1 (boucle locale)', (auth.searchParams.get('redirect_uri') ?? '').startsWith('http://127.0.0.1:'));
   check('jeton hors ligne demandé', auth.searchParams.get('access_type') === 'offline');
-  check('périmètre lecture seule', (auth.searchParams.get('scope') ?? '').includes('drive.readonly'));
+  check(
+    'périmètre Google : lecture + corbeille contrôlée',
+    (auth.searchParams.get('scope') ?? '').includes('https://www.googleapis.com/auth/drive') &&
+      !(auth.searchParams.get('scope') ?? '').includes('drive.readonly'),
+  );
   check('retour sur la boucle locale reçu', Boolean(callback.code));
 
   // --- 2. Échange de code ---------------------------------------------------
@@ -209,6 +213,27 @@ try {
     atRoot.length === 0,
     atRoot.map((step) => step.name).join(' / ') || 'aucun niveau',
   );
+
+  // --- 5quinquies. Mise à la corbeille contrôlée ---------------------------
+  const doublon = await service2.inspect(account.accountId, 'file-doublon');
+  check('corbeille Google : fichier relu avant suppression', doublon.name === 'Doublon à jeter.mp4');
+  let googleRefused = false;
+  try {
+    await service2.trash({
+      accountId: account.accountId,
+      fileId: 'file-doublon',
+      expected: { name: doublon.name, size: doublon.size + 1, modified: doublon.modified },
+    });
+  } catch {
+    googleRefused = true;
+  }
+  check('corbeille Google : un écart de taille bloque la suppression', googleRefused);
+  const googleTrashed = await service2.trash({
+    accountId: account.accountId,
+    fileId: 'file-doublon',
+    expected: { name: doublon.name, size: doublon.size, modified: doublon.modified },
+  });
+  check('corbeille Google : mise à la corbeille confirmée', googleTrashed.trashed === true);
 
   // --- 5bis. Adresses Gmail : les alias ne font pas un second compte ---------
   check(
