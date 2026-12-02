@@ -45,6 +45,11 @@ import {
   type DuplicateCleanupProgress,
   type DuplicateCleanupResult,
 } from '../lib/duplicateCleanup';
+import {
+  duplicatePlanFileName,
+  duplicatePlanToCsv,
+  duplicatePlanToHtml,
+} from '../lib/duplicatePlanFormat';
 
 /**
  * Écran « Inventaire » : export de la liste des dossiers et fichiers de tous
@@ -125,6 +130,7 @@ export function Inventory() {
   const [cleanupCancelled, setCleanupCancelled] = useState(false);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [visibleGroups, setVisibleGroups] = useState(100);
+  const [savingPlan, setSavingPlan] = useState<'csv' | 'html' | null>(null);
   const [savingCleanupReport, setSavingCleanupReport] = useState(false);
   const cleanupCancelRef = useRef(false);
 
@@ -305,6 +311,39 @@ export function Inventory() {
     } finally {
       setCleanupRunning(false);
       setCleanupProgress(null);
+    }
+  };
+
+  /**
+   * Exporte le plan complet des doublons (pas seulement la sélection) dans un
+   * document à relire avant toute suppression : HTML lisible ou CSV Excel.
+   */
+  const saveDuplicatePlan = async (format: 'csv' | 'html') => {
+    if (!duplicatePlan || !duplicatePlan.candidateCount) return;
+    setSavingPlan(format);
+    try {
+      const at = generatedAt ?? new Date();
+      const options = { partial: wasCancelled };
+      const content =
+        format === 'csv'
+          ? duplicatePlanToCsv(duplicatePlan, at, options)
+          : duplicatePlanToHtml(duplicatePlan, at, options);
+      const filename = duplicatePlanFileName(format, new Date());
+      const bridge = getBridge();
+      if (bridge?.saveInventoryFile) {
+        const path = await bridge.saveInventoryFile(filename, content);
+        if (path) toast.push(`Plan des doublons enregistré : ${path}`, 'ok');
+      } else {
+        downloadInBrowser(filename, content, format === 'csv' ? 'text/csv' : 'text/html');
+        toast.push(`Plan des doublons téléchargé : ${filename}`, 'ok');
+      }
+    } catch (cause) {
+      toast.push(
+        cause instanceof Error ? cause.message : 'Enregistrement du plan impossible',
+        'error',
+      );
+    } finally {
+      setSavingPlan(null);
     }
   };
 
@@ -762,6 +801,34 @@ export function Inventory() {
                   conservé ; si le nom, la taille ou la date ont changé, la copie est
                   ignorée. BCM ne vide jamais les corbeilles.
                 </p>
+
+                {duplicatePlan.candidateCount > 0 ? (
+                  <div className="duplicate-controls">
+                    <span style={{ color: 'var(--text-3)', fontSize: 13 }}>
+                      Pour décider à tête reposée, exportez d’abord ce plan dans un
+                      document lisible (tous les groupes, pas seulement la sélection) :
+                    </span>
+                    <span style={{ flex: 1 }} />
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      disabled={savingPlan !== null}
+                      onClick={() => void saveDuplicatePlan('csv')}
+                    >
+                      {savingPlan === 'csv' ? <Loader2 size={13} className="spin" /> : <FileSpreadsheet size={13} />}
+                      Plan CSV (Excel)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--primary"
+                      disabled={savingPlan !== null}
+                      onClick={() => void saveDuplicatePlan('html')}
+                    >
+                      {savingPlan === 'html' ? <Loader2 size={13} className="spin" /> : <FileText size={13} />}
+                      Plan lisible (HTML)
+                    </button>
+                  </div>
+                ) : null}
 
                 {wasCancelled ? (
                   <div className="callout callout--warn" style={{ marginTop: 12 }}>
