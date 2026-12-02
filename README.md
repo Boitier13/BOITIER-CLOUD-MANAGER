@@ -681,6 +681,8 @@ la cause certaine. Les mesures prises pour réduire le travail de fond sont :
   règle générale, davantage si des opérations actives les retiennent) ;
 - les récents MEGA sont traités un compte à la fois, avec 1,5 s entre lectures.
 
+**0.24.0 — Export d’inventaire :** nouvel écran **Inventaire** pour parcourir, en métadonnées seulement, les comptes Google Drive, MEGA, Shadow Drive et TeraBox sélectionnés. Export CSV pour Excel/LibreOffice et rapport HTML autonome convertible en PDF ou DOCX ; les dossiers illisibles sont signalés sans interrompre le parcours. La mise à jour conserve les comptes et sessions déjà enregistrés sur l’ordinateur.
+
 **0.23.15 — TeraBox provisoire :** accès Web non officiel en lecture seule, comptes séparés, exploration et téléchargements ; file globale pour les transferts réels, et précautions au rechargement. La reprise TeraBox repart de zéro et des essais restent nécessaires.
 
 **0.23.13 — mise à jour :** le lancement de l’installeur est isolé du processus principal, et un refus de lancement laisse l’application ouverte avec la possibilité de réessayer. Des repères de focus et de réactivité sont ajoutés après installation pour diagnostiquer un éventuel blocage ; ils ne prouvent pas à eux seuls que le problème est résolu.
@@ -910,6 +912,7 @@ Pour publier une version : mettre à jour `version` dans `package.json`, puis
 | **Favoris** | Collection multi-comptes, recherche, répartition par type |
 | **Récents** | Flux transversal des derniers fichiers **modifiés** (7 / 30 / 90 jours), filtre par nom, téléchargement direct ; la limite de l’API — Google ne transmet pas la date d’ouverture — est écrite sur l’écran |
 | **Stockage** | Espace **total** du compte (Drive + Gmail + Photos) et répartition mesurée par type de fichier ; ce qui n’est pas mesurable est annoncé comme tel, jamais estimé |
+| **Inventaire** | Export de l’arborescence des comptes connectés (chemin complet, type, taille, date de modification) en **CSV** pour Excel/LibreOffice et en **rapport HTML autonome** convertible en PDF (impression) ou en DOCX (ouverture dans Word) ; seuls les métadonnées sont lues, aucun contenu n’est téléchargé |
 | **Paramètres** | Thème sombre/clair, densité, dossier cible, transferts simultanés, réinitialisation |
 
 Raccourcis : `Ctrl+1…6`, `Ctrl+,`, `Ctrl+A` (sélection), `Échap`, `?`.
@@ -927,6 +930,16 @@ totale — affiché avant tout transfert. Rien ne s’écrit avant la confirmati
 Chaque fichier arrive à sa place (`Téléchargements/Projets/2026/Devis.pdf`) ; les
 documents Docs, Sheets et Slides sont exportés, les autres types Google natifs non pris en charge sont signalés, et un dossier très volumineux
 annonce un plan partiel plutôt que de bloquer la fenêtre.
+
+**Exporter l’inventaire.** L’écran **Inventaire** parcourt récursivement les
+comptes connectés que vous cochez (Google Drive, MEGA, Shadow Drive, TeraBox),
+en réutilisant leurs sessions déjà ouvertes. Chaque ligne donne le cloud, le
+compte, le chemin complet, le nom, le type, la taille et la date de
+modification. Un dossier illisible devient une ligne d’erreur et le parcours
+continue. Le **CSV** (point-virgule, UTF-8) s’ouvre directement dans Excel ou
+LibreOffice ; le **rapport HTML autonome** contient un résumé par compte, une
+arborescence dépliable et un tableau cherchable — il s’imprime en PDF depuis le
+navigateur et s’ouvre dans Word pour être enregistré en `.docx`.
 
 **Récents.** Un flux unique, tous comptes confondus, trié par date de modification.
 La nuance est assumée et écrite sur l’écran : Google Drive n’expose **pas** la

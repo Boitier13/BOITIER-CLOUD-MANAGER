@@ -193,6 +193,12 @@ export interface BoitierBridge {
   note?: (message: string) => void;
   /** Ouvre le journal de démarrage ; renvoie son chemin, ou `null`. */
   openLog?: () => Promise<string | null>;
+  /**
+   * Enregistre un inventaire (CSV ou HTML) via la boîte de dialogue du
+   * système. Renvoie le chemin choisi, ou `null` si l'utilisateur a annulé.
+   * Absent dans un navigateur : l'écran retombe sur un téléchargement Blob.
+   */
+  saveInventoryFile?: (suggestedName: string, content: string) => Promise<string | null>;
   /** Mises à jour automatiques (absent dans un navigateur). */
   updater?: {
     state(): Promise<UpdateState>;

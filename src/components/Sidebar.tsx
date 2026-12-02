@@ -1,6 +1,7 @@
 import {
   Clock,
   Download,
+  FileSpreadsheet,
   FolderTree,
   HardDrive,
   House,
@@ -29,6 +30,7 @@ const NAV = [
   { id: 'downloads', label: 'Téléchargements', icon: Download },
   { id: 'favorites', label: 'Favoris', icon: Star },
   { id: 'storage', label: 'Stockage', icon: PieChart },
+  { id: 'inventory', label: 'Inventaire', icon: FileSpreadsheet },
 ] as const;
 
 export function Sidebar({ onNavigate }: SidebarProps) {

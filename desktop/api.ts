@@ -5,6 +5,8 @@
  */
 
 import { ipcMain, shell, type BrowserWindow, dialog } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
 import type { GoogleService } from './google/service.ts';
 import { isAllowedExternalUrl } from '../src/lib/driveLinks.ts';
 import type { DownloadEvent } from './google/downloads.ts';
@@ -59,6 +61,8 @@ export const channels = {
   timing: 'desktop:timing',
   /** Ouvre le journal de démarrage dans l'éditeur du système. */
   openLog: 'desktop:open-log',
+  /** Enregistrement d'un inventaire (CSV/HTML) choisi par l'utilisateur. */
+  saveInventory: 'desktop:save-inventory',
   teraboxAccounts: 'terabox:accounts',
   teraboxConnect: 'terabox:connect',
   teraboxDisconnect: 'terabox:disconnect',
@@ -339,6 +343,41 @@ export function registerIpc(
     if (!chemin) return null;
     await shell.openPath(chemin);
     return chemin;
+  });
+
+  /**
+   * Enregistre l'inventaire généré par l'écran du même nom.
+   *
+   * Le contenu vient de l'interface (des métadonnées déjà affichables), mais
+   * l'écriture reste bornée : seuls `.csv` et `.html` sont acceptés, la taille
+   * est plafonnée, et c'est l'utilisateur qui choisit l'emplacement dans la
+   * boîte de dialogue du système. Rien n'est écrit sans ce choix.
+   */
+  handle(channels.saveInventory, async (suggestedName: string, content: string) => {
+    if (typeof content !== 'string') throw new Error('Inventaire invalide.');
+    if (Buffer.byteLength(content, 'utf8') > 128 * 1024 * 1024) {
+      throw new Error('Inventaire trop volumineux pour être enregistré.');
+    }
+    const cleaned = basename(String(suggestedName ?? '')).replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-');
+    const extension = extname(cleaned).toLowerCase();
+    if (extension !== '.csv' && extension !== '.html' && extension !== '.htm') {
+      throw new Error('Seuls les inventaires CSV et HTML peuvent être enregistrés.');
+    }
+    const options = {
+      title: 'Enregistrer l’inventaire des clouds',
+      defaultPath: cleaned || `inventaire-clouds${extension}`,
+      filters: [
+        extension === '.csv'
+          ? { name: 'Inventaire CSV (Excel)', extensions: ['csv'] }
+          : { name: 'Rapport HTML (PDF / Word)', extensions: ['html', 'htm'] },
+      ],
+    };
+    const result = _win
+      ? await dialog.showSaveDialog(_win, options)
+      : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return null;
+    await writeFile(result.filePath, content, 'utf8');
+    return result.filePath;
   });
 
   handle(channels.updateState, () => updater.snapshot());
