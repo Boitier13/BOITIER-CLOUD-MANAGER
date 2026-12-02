@@ -1,8 +1,10 @@
 /**
  * Adaptateur expérimental pour l'interface Web non officielle de TeraBox.
  *
- * Délibérément isolé : aucune dépendance du reste de l'application, aucune
- * écriture distante, aucun contournement de CAPTCHA ni des restrictions d'offre.
+ * Délibérément isolé : aucune dépendance du reste de l'application, une seule
+ * écriture distante (la mise à la corbeille d'un fichier précis, demandée par
+ * le nettoyage des doublons), aucun contournement de CAPTCHA ni des
+ * restrictions d'offre.
  * La session ne doit jamais transiter par le renderer, les logs ou une URL.
  */
 import type { TeraBoxEntry, TeraBoxReader } from './provider.ts';
@@ -145,6 +147,36 @@ export class TeraBoxWebClient implements TeraBoxReader {
     if (value.list.length >= PAGE_SIZE || Number(value.has_more) > 0) throw new Error('Trop de résultats TeraBox : affinez la recherche.');
     return value.list.map(entry);
   }
+  /**
+   * Met un fichier à la corbeille via le gestionnaire de fichiers Web.
+   *
+   * Forme retenue d'après les clients TeraBox publics : `opera=delete`,
+   * `async=0` et `onnest=fail` dans la requête, `filelist` (un tableau JSON
+   * de chemins) dans le corps. Le succès global ne suffit pas : la réponse
+   * par fichier est contrôlée lorsqu'elle est présente.
+   */
+  async trash(path: string): Promise<void> {
+    remotePath(path);
+    if (path === '/') throw new Error('Chemin TeraBox invalide.');
+    const data = new URLSearchParams({ filelist: JSON.stringify([path]) });
+    const { value, region } = await this.request(
+      '/api/filemanager?opera=delete&async=0&onnest=fail',
+      'POST',
+      data,
+    );
+    if (region) throw new Error('Session TeraBox à reconnecter.');
+    apiError(value);
+    if (value.info !== undefined) {
+      if (!Array.isArray(value.info) || value.info.length !== 1) {
+        throw new Error('TeraBox n’a pas confirmé la mise à la corbeille.');
+      }
+      const info = record(value.info[0]);
+      if (Number(info.errno) !== 0 || info.path !== path) {
+        throw new Error('TeraBox n’a pas confirmé la mise à la corbeille du fichier demandé.');
+      }
+    }
+  }
+
   /** Flux sans cookie, URL signée jamais affichée ou enregistrée. */
   async openContent(url: string, size: number, fileName: string, signal: AbortSignal): Promise<Response> {
     let target: URL;

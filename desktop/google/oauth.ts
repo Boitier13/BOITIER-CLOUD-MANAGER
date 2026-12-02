@@ -27,9 +27,14 @@ export interface OAuthTokens {
   scope?: string;
 }
 
-/** Périmètre minimal : lecture seule, plus l'identité du compte. */
+/**
+ * Périmètre demandé : lecture complète, plus la mise à la corbeille d'un
+ * fichier précis depuis le nettoyage des doublons. Google ne propose pas de
+ * périmètre « corbeille seule » : `drive` est donc nécessaire, et l'application
+ * ne s'en sert pour écrire que dans cet écran, après double confirmation.
+ */
 export const SCOPES = [
-  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive',
   'openid',
   'email',
   'profile',

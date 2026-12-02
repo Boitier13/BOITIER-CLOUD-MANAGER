@@ -1,4 +1,8 @@
-/** Client Shadow Drive WebDAV : lecture et téléchargement uniquement. */
+/**
+ * Client Shadow Drive WebDAV : lecture et téléchargement, plus une seule
+ * écriture — la suppression WebDAV d'un fichier précis, qui le place dans la
+ * corbeille Nextcloud/Shadow lorsque celle-ci est active sur le serveur.
+ */
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
@@ -6,6 +10,10 @@ import { DownloadManager, relativeDir, type DownloadEvent } from '../google/down
 import type { FolderPlan } from '../google/tree.ts';
 import { mimeFromName, sortRemoteFiles, type RemoteFile } from '../mega/files.ts';
 import { ShadowVault, type ShadowStoredAccount } from './vault.ts';
+import {
+  assertExpectedRemoteFile,
+  type ExpectedRemoteFile,
+} from '../remote-trash.ts';
 
 const PROPERTIES = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:quota-used-bytes/><d:quota-available-bytes/></d:prop></d:propfind>`;
 const xml = new XMLParser({ ignoreAttributes: true, removeNSPrefix: true, parseTagValue: false });
@@ -218,6 +226,47 @@ export class ShadowService {
       return { id: idFor(path), name: decodeURIComponent(segment) };
     });
   }
+  /** Relit un fichier précis avant un nettoyage de doublons. */
+  async inspect(id: string, fileId: string): Promise<RemoteFile> {
+    const account = await this.account(id);
+    const rows = await this.propfind(account, fileUrl(account, fileId), 0);
+    if (!rows.length) throw new Error('Élément Shadow Drive introuvable.');
+    if (rows[0].file.kind !== 'file') throw new Error('Élément Shadow Drive introuvable.');
+    return rows[0].file;
+  }
+
+  /**
+   * Supprime un fichier par WebDAV, après relecture complète.
+   *
+   * Sur Nextcloud/Shadow Drive, `DELETE` déplace l'élément vers la corbeille
+   * du compte lorsque l'application « fichiers supprimés » est active ;
+   * l'application ne vide jamais cette corbeille. La disparition de l'ancien
+   * chemin est vérifiée avant de confirmer le succès.
+   */
+  async trash(request: {
+    accountId: string;
+    fileId: string;
+    expected: ExpectedRemoteFile;
+  }): Promise<{ trashed: true; name: string }> {
+    const account = await this.account(request.accountId);
+    const target = fileUrl(account, request.fileId);
+    const before = await this.inspect(request.accountId, request.fileId);
+    assertExpectedRemoteFile(before, request.expected, 'Shadow Drive');
+    const response = await this.request(account, target, { method: 'DELETE' });
+    if (response.status === 404) throw new Error('Élément Shadow Drive introuvable.');
+    if (response.status !== 200 && response.status !== 204) throw failure(response.status);
+    await response.body?.cancel().catch(() => undefined);
+    try {
+      await this.propfind(account, target, 0);
+      throw new Error('Shadow Drive n’a pas confirmé la suppression du fichier.');
+    } catch (cause) {
+      if (cause instanceof Error && /introuvable/.test(cause.message)) {
+        return { trashed: true, name: before.name };
+      }
+      throw cause;
+    }
+  }
+
   async prepareFolders(base: string, paths: string[]): Promise<void> {
     if (!Array.isArray(paths) || paths.length > 501 || paths.some((path) => typeof path !== 'string' || path.length > 4000)) throw new Error('Plan de dossiers Shadow Drive invalide.');
     const root = base || await this.fallbackDir();

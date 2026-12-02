@@ -19,6 +19,8 @@ import {
   type GoogleFolderPlan,
   type MegaAccountInfo,
   type MegaUploadEvent,
+  type RemoteFileTrashRequest,
+  type RemoteFileTrashResult,
 } from './bridge';
 
 /**
@@ -149,6 +151,55 @@ export async function planFolder(
     return bridge.mega.plan(accountId, folderId === 'root' ? '' : folderId);
   }
   return bridge.google.plan(accountId, folderId);
+}
+
+/** Relit un fichier précis, quel que soit le fournisseur. */
+export async function inspectAccountFile(accountId: string, fileId: string): Promise<GoogleFile> {
+  const bridge = getBridge();
+  if (!bridge) throw new Error('La vérification demande l’application Windows.');
+  const provider = providerOf(accountId);
+  if (provider === 'terabox') {
+    if (!bridge.terabox?.inspect) throw new Error('Vérification TeraBox indisponible.');
+    return bridge.terabox.inspect(accountId, fileId);
+  }
+  if (provider === 'shadow') {
+    if (!bridge.shadow?.inspect) throw new Error('Vérification Shadow Drive indisponible.');
+    return bridge.shadow.inspect(accountId, fileId);
+  }
+  if (provider === 'mega') {
+    if (!bridge.mega?.inspect) throw new Error('Vérification MEGA indisponible.');
+    return bridge.mega.inspect(accountId, fileId === 'root' ? '' : fileId);
+  }
+  if (!bridge.google.inspect) throw new Error('Vérification Google Drive indisponible.');
+  return bridge.google.inspect(accountId, fileId);
+}
+
+/**
+ * Met un seul fichier à la corbeille de son fournisseur.
+ *
+ * Aucun fournisseur n'est appelé en suppression définitive depuis ici : les
+ * services du processus principal ne connaissent que la corbeille.
+ */
+export async function trashAccountFile(
+  request: RemoteFileTrashRequest,
+): Promise<RemoteFileTrashResult> {
+  const bridge = getBridge();
+  if (!bridge) throw new Error('Le nettoyage demande l’application Windows.');
+  const provider = providerOf(request.accountId);
+  if (provider === 'terabox') {
+    if (!bridge.terabox?.trash) throw new Error('Mise à la corbeille TeraBox indisponible.');
+    return bridge.terabox.trash(request);
+  }
+  if (provider === 'shadow') {
+    if (!bridge.shadow?.trash) throw new Error('Mise à la corbeille Shadow Drive indisponible.');
+    return bridge.shadow.trash(request);
+  }
+  if (provider === 'mega') {
+    if (!bridge.mega?.trash) throw new Error('Mise à la corbeille MEGA indisponible.');
+    return bridge.mega.trash(request);
+  }
+  if (!bridge.google.trash) throw new Error('Mise à la corbeille Google Drive indisponible.');
+  return bridge.google.trash(request);
 }
 
 /** Lance un téléchargement réel (le processus principal écrit sur le disque). */

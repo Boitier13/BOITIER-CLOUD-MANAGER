@@ -18,6 +18,8 @@ export interface TeraBoxReader {
   search(query: string): Promise<TeraBoxEntry[]>;
   fileMeta?(path: string): Promise<{ path: string; name: string; size: number; url: string }>;
   openContent?(url: string, size: number, fileName: string, signal: AbortSignal): Promise<Response>;
+  /** Met un fichier à la corbeille TeraBox ; absent chez un lecteur en lecture seule. */
+  trash?(path: string): Promise<void>;
 }
 
 /** Fabrique pour la méthode provisoire ; un futur flux officiel utilisera

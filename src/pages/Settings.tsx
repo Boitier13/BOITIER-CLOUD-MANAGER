@@ -122,8 +122,9 @@ export function Settings() {
             <div className="settings-row__text">
               <div className="settings-row__label">Comptes réels</div>
               <div className="settings-row__desc">
-                Accès en lecture seule : lecture, recherche et téléchargement. Aucune
-                modification ni suppression n’est possible depuis l’application.
+                Lecture, recherche et téléchargement. Seule écriture possible :
+                la mise à la corbeille d’un doublon confirmé dans l’écran
+                Inventaire — jamais de suppression définitive.
               </div>
             </div>
             <div className="settings-row__control">

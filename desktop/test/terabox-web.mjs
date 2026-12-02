@@ -43,6 +43,19 @@ assert.equal(listing.at(-1).directory, true);
 assert.equal((await client.search('fichier'))[0].path, '/fichier.txt');
 assert.deepEqual(await client.search('x'), []);
 assert.equal((await client.fileMeta('/fichier.txt')).size, 12);
+const deleteRequests = [];
+const deleteClient = new TeraBoxWebClient(secret, async (url, init) => {
+  deleteRequests.push({ url: String(url), init });
+  assert.equal(url.pathname, '/api/filemanager');
+  assert.equal(url.searchParams.get('opera'), 'delete');
+  assert.equal(url.searchParams.get('async'), '0');
+  assert.equal(url.searchParams.get('onnest'), 'fail');
+  assert.deepEqual(JSON.parse(new URLSearchParams(init.body).get('filelist')), ['/fichier.txt']);
+  return response({ errno: 0, info: [{ errno: 0, path: '/fichier.txt' }] });
+});
+await deleteClient.trash('/fichier.txt');
+assert.equal(deleteRequests.length, 1);
+await assert.rejects(deleteClient.trash('/'), /invalide/);
 await assert.rejects(client.list('/bad'), /hors du dossier/);
 await assert.rejects(client.list('/../forbidden'), /invalide/);
 assert.throws(() => new TeraBoxWebClient('a; injected=x', fetcher), /invalide/);
@@ -123,6 +136,36 @@ try {
   const substitute = new TeraBoxService(vault, () => { throw new Error('transport web interdit'); }, alternateFactory);
   assert.equal((await substitute.list(connected.accountId))[0].name, 'contrat.txt');
   assert.equal(factoryCalls, 1);
+  let teraPresent = true;
+  const trashService = new TeraBoxService(vault, () => { throw new Error('transport web interdit'); }, () => ({
+    identity: async () => '10001',
+    quota: async () => ({ usedBytes: 5, quotaBytes: 100 }),
+    list: async () => teraPresent
+      ? [{ path: '/contrat.txt', name: 'contrat.txt', directory: false, size: 5, modified: '2024-01-01T00:00:00.000Z' }]
+      : [],
+    search: async () => [],
+    trash: async (path) => {
+      assert.equal(path, '/contrat.txt');
+      teraPresent = false;
+    },
+  }));
+  const teraFileId = `tb_${Buffer.from('/contrat.txt').toString('base64url')}`;
+  await assert.rejects(
+    trashService.trash({
+      accountId: connected.accountId,
+      fileId: teraFileId,
+      expected: { name: 'contrat.txt', size: 6, modified: '2024-01-01T00:00:00.000Z' },
+    }),
+    /taille.*changé/,
+  );
+  assert.equal(teraPresent, true, 'un écart de taille doit empêcher la suppression TeraBox');
+  const trashedTera = await trashService.trash({
+    accountId: connected.accountId,
+    fileId: teraFileId,
+    expected: { name: 'contrat.txt', size: 5, modified: '2024-01-01T00:00:00.000Z' },
+  });
+  assert.equal(trashedTera.trashed, true);
+  assert.equal(teraPresent, false);
   const contentCalls = [];
   let truncated = false;
   const downloadTransport = async (url, init) => {

@@ -3633,6 +3633,122 @@ tr.is-folder .cell-name__text {
   }
 }
 
+.duplicate-cleanup {
+  margin-top: 12px;
+}
+
+.duplicate-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.duplicate-progress,
+.duplicate-results {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  padding: 12px;
+  margin-top: 12px;
+}
+
+.duplicate-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  max-height: 620px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.duplicate-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+}
+
+.duplicate-group__head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--panel-2) 48%, transparent);
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.duplicate-group__head b {
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duplicate-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.duplicate-entry:last-child {
+  border-bottom: none;
+}
+
+.duplicate-entry--keeper {
+  background: color-mix(in srgb, var(--ok) 5%, transparent);
+}
+
+.duplicate-entry__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.duplicate-entry__path {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.duplicate-entry__meta,
+.duplicate-entry__message {
+  color: var(--text-4);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.duplicate-entry__message {
+  color: var(--warn);
+}
+
+@media (max-width: 900px) {
+  .duplicate-group__head {
+    flex-wrap: wrap;
+  }
+
+  .duplicate-entry {
+    flex-wrap: wrap;
+  }
+
+  .duplicate-entry__main {
+    flex-basis: 100%;
+    order: 3;
+  }
+}
+
 .callout {
   display: flex;
   gap: 9px;
