@@ -100,6 +100,7 @@ async function parcours({ label, bridge, storage }) {
     'Favoris',
     'Récents',
     'Stockage',
+    'Inventaire',
     'Google Drive',
     'Paramètres',
   ]) {
@@ -141,6 +142,7 @@ for (const forbidden of ['démonstration', 'Démonstration', 'fictif', 'simulé'
  * façon de le vérifier : le faux pont répond quoi qu'on lui demande.
  */
 const listCalls = [];
+const savedInventory = [];
 const pontTrace = (name, result) => async (accountId) => {
   listCalls.push(`${name}:${accountId}`);
   return result;
@@ -151,6 +153,10 @@ const compte = await parcours({
   bridge: {
     platform: 'win32',
     ready: async () => true,
+    saveInventoryFile: async (name, content) => {
+      savedInventory.push({ name, content });
+      return `C:\\Exports\\${name}`;
+    },
     google: {
       status: async () => ({ configured: true, source: 'env' }),
       accounts: async () => [
@@ -362,6 +368,67 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
     !/Vieux dossier/.test(body),
     'filtre de période appliqué',
   );
+}
+
+/* --- 7bis. Inventaire : parcours métadonnées + export CSV ---------------- */
+{
+  const { doc, click, text } = compte;
+  const inventory = [...doc.querySelectorAll('.nav-item')].find((button) =>
+    (button.textContent ?? '').includes('Inventaire'),
+  );
+  check('inventaire : entrée présente dans la navigation', Boolean(inventory));
+  if (inventory) await click(inventory);
+  check(
+    'inventaire : le compte connecté est proposé',
+    text().includes('boitier.perso@gmail.com'),
+  );
+  check(
+    'inventaire : aucun téléchargement de contenu annoncé',
+    /aucun fichier n’est téléchargé/.test(text()),
+  );
+  const start = [...doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Lancer l’inventaire'),
+  );
+  check('inventaire : bouton de lancement présent', Boolean(start));
+  if (start) {
+    await click(start);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    check(
+      'inventaire : résultat résumé à l’écran',
+      /Résultat/.test(text()) && /Rapport annuel\.pdf/.test(text()) === false,
+      'le résumé compte sans lister le contenu',
+    );
+    const csvButton = [...doc.querySelectorAll('button')].find((button) =>
+      (button.textContent ?? '').includes('Télécharger le CSV'),
+    );
+    check('inventaire : export CSV proposé après le parcours', Boolean(csvButton));
+    if (csvButton) {
+      await click(csvButton);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const saved = savedInventory.find((item) => item.name.endsWith('.csv'));
+      check('inventaire : un fichier CSV est produit', Boolean(saved), saved?.name ?? 'aucun');
+      check(
+        'inventaire : le CSV contient chemins, dossiers et fichiers',
+        Boolean(saved?.content.includes('/Projets') && saved?.content.includes('Rapport annuel.pdf')),
+      );
+      check(
+        'inventaire : le CSV est au format Excel français',
+        Boolean(saved?.content.startsWith('\uFEFFCloud;Compte;')),
+      );
+    }
+    const htmlButton = [...doc.querySelectorAll('button')].find((button) =>
+      (button.textContent ?? '').includes('Télécharger le rapport HTML'),
+    );
+    if (htmlButton) {
+      await click(htmlButton);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const savedHtml = savedInventory.find((item) => item.name.endsWith('.html'));
+      check(
+        'inventaire : rapport HTML autonome produit (PDF / Word)',
+        Boolean(savedHtml?.content.includes('Arborescence') && savedHtml?.content.includes('Document Word (.docx)')),
+      );
+    }
+  }
 }
 
 /* --- 8bis. Dix comptes : le volet reste utilisable --------------------- */

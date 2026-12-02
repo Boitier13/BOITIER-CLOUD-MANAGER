@@ -46,6 +46,9 @@ contextBridge.exposeInMainWorld('boitier', {
   note: (message) => ipcRenderer.send('desktop:note', message),
   /** Ouvre le journal de démarrage : plus besoin de retrouver le chemin à la main. */
   openLog: () => invoke('desktop:open-log'),
+  /** Enregistre un inventaire CSV/HTML via la boîte de dialogue du système. */
+  saveInventoryFile: (suggestedName, content) =>
+    invoke('desktop:save-inventory', suggestedName, content),
   google: {
     status: () => invoke('google:status'),
     setClient: (clientId, clientSecret) => invoke('google:set-client', clientId, clientSecret),

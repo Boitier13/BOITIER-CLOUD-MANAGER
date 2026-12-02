@@ -51,6 +51,7 @@ export type Route =
   | { name: 'downloads' }
   | { name: 'favorites' }
   | { name: 'storage' }
+  | { name: 'inventory' }
   | { name: 'recent' }
   | { name: 'settings' };
 
