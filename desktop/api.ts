@@ -15,6 +15,7 @@ import type { ShadowService } from './shadow/service.ts';
 import type { TeraBoxService } from './terabox/service.ts';
 import { loginTeraBox } from './terabox/login.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
+import { inspectTDrive } from './tdrive/diagnostic.ts';
 import { log, logPath, sinceStart } from './log.ts';
 
 export const channels = {
@@ -135,6 +136,17 @@ export function registerIpc(
   ): void => {
     ipcMain.handle(channel, async (_event, ...args) => fn(...(args as never[])));
   };
+
+  // Le chemin vient uniquement du sélecteur natif, jamais du renderer.
+  handle('tdrive:diagnostic', async () => {
+    const result = await dialog.showOpenDialog(_win, {
+      title: 'Sélectionner le fichier tdrive.exe de la CLI officielle',
+      properties: ['openFile'],
+      filters: [{ name: 'Application Windows', extensions: ['exe'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return inspectTDrive(result.filePaths[0]);
+  });
 
   const guarded = <T>(id: string, launch: () => Promise<T>, pause: () => Promise<void> | void): Promise<T> =>
     guard ? guard.start(id, launch, pause) : launch();

@@ -170,8 +170,17 @@ export type GoogleClientStatus = {
   clientId?: string;
 };
 
+export type TDriveDiagnostic = {
+  cli: 'compatible' | 'incompatible' | 'unavailable';
+  version?: string;
+  daemon: 'responding' | 'unavailable' | 'not-checked';
+  driveSelected: boolean | null;
+  vault: 'unavailable' | 'not-configured' | 'locked' | 'unlocked' | 'unknown';
+};
+
 export interface BoitierBridge {
   platform: string;
+  tdriveDiagnostic?: () => Promise<TDriveDiagnostic | null>;
   /**
    * Signale à la fenêtre que l'interface est interactive. Absent dans un
    * navigateur : le pont entier l'est aussi.

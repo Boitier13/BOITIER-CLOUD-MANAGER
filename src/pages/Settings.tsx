@@ -26,6 +26,7 @@ import { useGoogleClientStatus } from '../hooks/useGoogle';
 import { syncGoogleAccounts } from '../lib/google';
 import { describeUpdate, useUpdater } from '../hooks/useUpdater';
 import { useSystemFolder } from '../lib/systemFolder';
+import { TDriveDiagnosticPanel } from '../components/TDriveDiagnosticPanel';
 
 // Plus de liste inventée : le dossier par défaut est celui du système, et le
 // bouton ouvre la boîte de dialogue de Windows.
@@ -84,6 +85,7 @@ export function Settings() {
       </div>
 
       <div className="settings">
+        <TDriveDiagnosticPanel />
         <section className="settings-group">
           <div className="settings-group__head">
             <KeyRound size={13} />

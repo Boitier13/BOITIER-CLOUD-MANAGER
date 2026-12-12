@@ -118,6 +118,15 @@ async function parcours({ label, bridge, storage }) {
     after[name] = text();
   }
 
+  if (bridge?.tdriveDiagnostic) {
+    const button = [...doc.querySelectorAll('button')].find((b) => b.textContent.includes('Choisir et vérifier'));
+    check(`[${label}] diagnostic TDrive accessible`, Boolean(button) && !button.disabled);
+    if (button) {
+      await click(button);
+      check(`[${label}] résultat TDrive affiché sans secret`, /CLI reconnue/.test(text()) && /Connexion Telegram et état de la fenêtre TDrive : non vérifiés/.test(text()));
+    }
+  }
+
   return { text, doc, after, click, window };
 }
 
@@ -151,6 +160,7 @@ const compte = await parcours({
   label: 'compte réel',
   bridge: {
     platform: 'win32',
+    tdriveDiagnostic: async () => ({ cli: 'compatible', version: 'v2.4.0', daemon: 'unavailable', driveSelected: null, vault: 'unknown' }),
     ready: async () => true,
     google: {
       status: async () => ({ configured: true, source: 'env' }),
