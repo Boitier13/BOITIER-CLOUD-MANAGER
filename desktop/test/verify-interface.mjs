@@ -128,6 +128,21 @@ async function parcours({ label, bridge, storage }) {
     }
   }
 
+  if (bridge?.tdriveTest && label === 'compte réel') {
+    check(`[${label}] aucun envoi TDrive automatique`, tdriveFakeSends === 0);
+    const find = (label) => [...doc.querySelectorAll('button')].find((b) => b.textContent.includes(label));
+    check(`[${label}] préparation d’essai TDrive affichée`, Boolean(find('Préparer l’essai')));
+    if (find('Préparer l’essai')) {
+      await click(find('Préparer l’essai'));
+      check(`[${label}] lecteur TDrive proposé`, Boolean(find('Lecteur test')));
+      if (find('Lecteur test')) await click(find('Lecteur test'));
+      check(`[${label}] envoi désactivé avant le choix du fichier`, Boolean(find('Vérifier et confirmer l’envoi')?.disabled));
+      if (find('Choisir le fichier')) await click(find('Choisir le fichier'));
+      check(`[${label}] confirmation d’envoi accessible après sélection`, Boolean(find('Vérifier et confirmer l’envoi')) && !find('Vérifier et confirmer l’envoi').disabled);
+      if (find('Vérifier et confirmer l’envoi')) await click(find('Vérifier et confirmer l’envoi'));
+      check(`[${label}] résultat incertain affiché prudemment`, /Résultat indéterminé/.test(text()) && tdriveFakeSends === 1);
+    }
+  }
   return { text, doc, after, click, window };
 }
 
@@ -153,6 +168,17 @@ for (const forbidden of ['démonstration', 'Démonstration', 'fictif', 'simulé'
  */
 const listCalls = [];
 const savedInventory = [];
+let tdriveFakeState = { service: 'inactive', drives: [], selectedDrive: null, folder: '/', folders: [], file: null, journal: { status: 'empty' } };
+let tdriveFakeSends = 0;
+const tdriveReply = () => ({ state: { ...tdriveFakeState } });
+const tdriveFake = {
+  state: async () => ({ ...tdriveFakeState }),
+  start: async () => { tdriveFakeState = { ...tdriveFakeState, service: 'owned', drives: [{ id: 5, title: 'Lecteur test' }] }; return tdriveReply(); },
+  drive: async () => { tdriveFakeState = { ...tdriveFakeState, selectedDrive: 5 }; return tdriveReply(); },
+  file: async () => { tdriveFakeState = { ...tdriveFakeState, file: { status: 'ready', name: 'essai.txt', size: 7 } }; return tdriveReply(); },
+  send: async () => { tdriveFakeSends++; return { ...tdriveReply(), outcome: { status: 'indeterminate' } }; },
+  refresh: async () => tdriveReply(), folder: async () => tdriveReply(), up: async () => tdriveReply(), stop: async () => tdriveReply(),
+};
 const pontTrace = (name, result) => async (accountId) => {
   listCalls.push(`${name}:${accountId}`);
   return result;
@@ -163,6 +189,7 @@ const compte = await parcours({
   bridge: {
     platform: 'win32',
     tdriveDiagnostic: async () => ({ cli: 'compatible', version: 'v2.4.0', daemon: 'unavailable', driveSelected: null, vault: 'unknown' }),
+    tdriveTest: tdriveFake,
     ready: async () => true,
     saveInventoryFile: async (name, content) => {
       savedInventory.push({ name, content });

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { parseTestDrives, parseTestFolders } from '../tdrive/test-browse.ts';
+const json = (command, data) => JSON.stringify({ schema_version: 1, ok: true, command, data });
+assert.deepEqual(parseTestDrives(json('drives', { drives: [{ id: 123, title: 'Mon lecteur', invite_link: 'secret' }] })), [{ id: 123, title: 'Mon lecteur' }]);
+assert.deepEqual(parseTestDrives(json('drives', { drives: [] })), []);
+for (const raw of ['{}', json('drives', {}), json('drives', { drives: [{ id: 0, title: 'x' }] }), json('drives', { drives: [{ id: 3, title: 'x' }, { id: 3, title: 'y' }] }), json('drives', { drives: [{ id: 1, title: '\n' }] })]) assert.equal(parseTestDrives(raw), null);
+const response = (entries, overrides = {}) => json('ls', { drive: { id: 123, invite_link: 'secret' }, path: '/', entries, ...overrides });
+const folder = { type: 'folder', name: 'Films', path: '/Films', id: 'private-id' };
+assert.deepEqual(parseTestFolders(response([folder, { type: 'file', name: 'x.txt', path: '/x.txt' }]), 123, '/'), [{ name: 'Films', path: '/Films' }]);
+assert.deepEqual(parseTestFolders(response([]), 123, '/'), []);
+for (const raw of [response([folder], { path: '/autre' }), response([folder], { drive: { id: 2 } }), response([{ ...folder, path: '/autre' }]), response([folder, folder]), response([{ type: 'folder', name: '../x', path: '/../x' }]), response([{ type: 'unknown', name: 'x' }])]) assert.equal(parseTestFolders(raw, 123, '/'), null);
+console.log('✔ TDrive : listes de lecteurs et dossiers vérifiées et filtrées, sans connexion');

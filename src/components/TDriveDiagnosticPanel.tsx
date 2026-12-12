@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { getBridge, type TDriveDiagnostic } from '../lib/bridge';
+import { TDriveLocalTest } from './TDriveLocalTest';
 
-/** Prototype volontairement limité à un diagnostic explicite et non destructif. */
+/** Diagnostic et essai local expérimental, avec confirmation séparée. */
 export function TDriveDiagnosticPanel() {
   const [result, setResult] = useState<TDriveDiagnostic | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,6 +28,7 @@ export function TDriveDiagnosticPanel() {
         </div>
         <div className="settings-row__control"><button className="btn btn--sm" type="button" onClick={() => void inspect()} disabled={busy || !getBridge()?.tdriveDiagnostic}>{busy ? 'Vérification…' : 'Choisir et vérifier'}</button></div>
       </div>
+      <TDriveLocalTest />
       {error ? <div className="settings-row" role="alert">{error}</div> : null}
       {result ? <div className="settings-row" role="status"><div className="settings-row__text">
         <div className="settings-row__label">{result.cli === 'compatible' ? `CLI reconnue : ${result.version}` : result.cli === 'incompatible' ? 'CLI non compatible avec ce prototype' : 'CLI non reconnue ou inaccessible'}</div>

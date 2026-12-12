@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const api = await readFile('desktop/api.ts', 'utf8');
+const preload = await readFile('desktop/preload.cjs', 'utf8');
+const send = api.slice(api.indexOf("handle('tdrive:test-send'"), api.indexOf("handle('tdrive:test-stop'"));
+assert.ok(send.includes('await tdriveSession.summary()'));
+assert.ok(send.includes('await dialog.showMessageBox'));
+assert.ok(send.includes("buttons: ['Annuler', 'Envoyer une seule copie'], defaultId: 0, cancelId: 0"));
+assert.ok(send.indexOf('if (confirm.response !== 1)') < send.indexOf('await tdriveSession.sendConfirmed()'));
+assert.ok(api.includes('if (tdriveBusy) return'));
+assert.ok(preload.includes("send: () => invoke('tdrive:test-send')"));
+assert.ok(!preload.includes("send: (path) => invoke('tdrive:test-send'"));
+console.log('✔ TDrive : confirmation native avant l’envoi, sans chemin local fourni par le renderer');

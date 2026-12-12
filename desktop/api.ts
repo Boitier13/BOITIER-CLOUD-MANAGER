@@ -4,7 +4,7 @@
  * Le renderer ne reçoit que des métadonnées : jamais de jeton, jamais de secret.
  */
 
-import { ipcMain, shell, type BrowserWindow, dialog } from 'electron';
+import { app, ipcMain, shell, type BrowserWindow, dialog } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { GoogleService } from './google/service.ts';
@@ -18,6 +18,8 @@ import type { TeraBoxService } from './terabox/service.ts';
 import { loginTeraBox } from './terabox/login.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { inspectTDrive } from './tdrive/diagnostic.ts';
+import { TDriveTestSession } from './tdrive/ui-session.ts';
+import type { AttemptResult } from './tdrive/test-attempt.ts';
 import { log, logPath, sinceStart } from './log.ts';
 import type { ExpectedRemoteFile } from './remote-trash.ts';
 
@@ -200,6 +202,64 @@ export function registerIpc(
     if (result.canceled || !result.filePaths[0]) return null;
     return inspectTDrive(result.filePaths[0]);
   });
+
+  // Étape 2 : toutes les actions sont sérialisées et les chemins locaux restent ici.
+  const tdriveSession = new TDriveTestSession(app.getPath('userData'));
+  let tdriveBusy = false;
+  const tdriveAction = async (action: () => Promise<{ message?: string; outcome?: AttemptResult } | void>) => {
+    if (tdriveBusy) return { state: await tdriveSession.state(), message: 'Une opération TDrive est déjà en cours.' };
+    tdriveBusy = true;
+    try {
+      const result = await action();
+      return { state: await tdriveSession.state(), ...result };
+    } catch {
+      return { state: await tdriveSession.state(), message: 'Opération impossible. Vérifiez que TDrive graphique est fermé et que la CLI et le lecteur sont accessibles. Si un envoi venait de commencer, son résultat peut être indéterminé : ne le relancez pas.' };
+    } finally { tdriveBusy = false; }
+  };
+  handle('tdrive:test-state', () => tdriveSession.state());
+  handle('tdrive:test-start', () => tdriveAction(async () => {
+    const confirm = await dialog.showMessageBox(_win, {
+      type: 'warning', title: 'Préparer l’essai TDrive',
+      message: 'Fermez complètement TDrive graphique avant de continuer.',
+      detail: 'Un service CLI sera démarré et pourra empêcher l’ouverture de TDrive graphique jusqu’à son arrêt. Aucun fichier ne sera envoyé à cette étape. TDrive indique transmettre des statistiques d’utilisation quotidiennes à Cloudflare, sans identité Telegram ni détails de fichiers selon son avis.',
+      buttons: ['Annuler', 'TDrive est fermé, continuer'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (confirm.response !== 1) return;
+    const selection = await dialog.showOpenDialog(_win, { title: 'Choisir tdrive.exe de la CLI officielle v2.4.0', properties: ['openFile'], filters: [{ name: 'Application Windows', extensions: ['exe'] }] });
+    if (selection.canceled || !selection.filePaths[0]) return;
+    await tdriveSession.start(selection.filePaths[0]);
+    return { message: 'Service démarré. Choisissez le lecteur et le dossier ; aucun envoi n’a été lancé.' };
+  }));
+  handle('tdrive:test-refresh', () => tdriveAction(async () => { await tdriveSession.refreshDrives(); }));
+  handle('tdrive:test-drive', (id: number) => tdriveAction(async () => { await tdriveSession.selectDrive(id); }));
+  handle('tdrive:test-folder', (path: string) => tdriveAction(async () => { await tdriveSession.openFolder(path); }));
+  handle('tdrive:test-up', () => tdriveAction(async () => { await tdriveSession.up(); }));
+  handle('tdrive:test-file', () => tdriveAction(async () => {
+    const selection = await dialog.showOpenDialog(_win, { title: 'Choisir un petit fichier local de test', properties: ['openFile'] });
+    if (selection.canceled || !selection.filePaths[0]) return;
+    const result = await tdriveSession.chooseLocal(selection.filePaths[0]);
+    if (result.status !== 'ready') return { message: 'Fichier non admissible ou inaccessible : choisissez un fichier ordinaire de 10 Mio maximum.' };
+    return { message: 'Fichier choisi. Il n’a pas été envoyé.' };
+  }));
+  handle('tdrive:test-send', () => tdriveAction(async () => {
+    const summary = await tdriveSession.summary();
+    if (!summary) return { message: 'Choisissez le lecteur, le dossier et le fichier ; un ancien essai peut aussi bloquer un nouvel envoi.' };
+    const confirm = await dialog.showMessageBox(_win, {
+      type: 'warning', title: 'Confirmer l’envoi du fichier de test',
+      message: 'Envoyer une seule copie de ce fichier ?',
+      detail: `Fichier : ${summary.file} (${summary.size} octets)\nLecteur : ${summary.drive}\nDossier : ${summary.folder}\n\nL’original reste sur le PC. Cet essai n’active pas le chiffrement TDrive. En cas d’interruption, ne relancez pas : le résultat peut être indéterminé.`,
+      buttons: ['Annuler', 'Envoyer une seule copie'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (confirm.response !== 1) return { message: 'Envoi annulé avant son démarrage.' };
+    const outcome = await tdriveSession.sendConfirmed();
+    return { outcome };
+  }));
+  handle('tdrive:test-stop', () => tdriveAction(async () => {
+    const confirm = await dialog.showMessageBox(_win, { type: 'question', title: 'Arrêter le service TDrive', message: 'Terminer l’essai et demander l’arrêt du service CLI lancé par BOITIER ?', detail: 'Assurez-vous qu’aucun autre outil n’utilise ce service. Il ne sera pas fermé de force.', buttons: ['Annuler', 'Arrêter le service'], defaultId: 0, cancelId: 0, noLink: true });
+    if (confirm.response !== 1) return;
+    await tdriveSession.stop();
+    return { message: 'Service arrêté. Vous pouvez rouvrir TDrive graphique.' };
+  }));
 
   const guarded = <T>(id: string, launch: () => Promise<T>, pause: () => Promise<void> | void): Promise<T> =>
     guard ? guard.start(id, launch, pause) : launch();

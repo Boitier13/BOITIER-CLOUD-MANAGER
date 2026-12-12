@@ -10,6 +10,17 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 contextBridge.exposeInMainWorld('boitier', {
   platform: process.platform,
   tdriveDiagnostic: () => invoke('tdrive:diagnostic'),
+  tdriveTest: {
+    state: () => invoke('tdrive:test-state'),
+    start: () => invoke('tdrive:test-start'),
+    refresh: () => invoke('tdrive:test-refresh'),
+    drive: (id) => invoke('tdrive:test-drive', id),
+    folder: (path) => invoke('tdrive:test-folder', path),
+    up: () => invoke('tdrive:test-up'),
+    file: () => invoke('tdrive:test-file'),
+    send: () => invoke('tdrive:test-send'),
+    stop: () => invoke('tdrive:test-stop'),
+  },
   /**
    * Signale au processus principal que l'interface est interactive.
    * Sans ce signal, la fenêtre peut afficher un cadre inerte (cas observé au

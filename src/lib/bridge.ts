@@ -199,9 +199,31 @@ export type TDriveDiagnostic = {
   vault: 'unavailable' | 'not-configured' | 'locked' | 'unlocked' | 'unknown';
 };
 
+export type TDriveTestState = {
+  service: 'inactive' | 'owned';
+  drives: { id: number; title: string }[];
+  selectedDrive: number | null;
+  folder: string;
+  folders: { name: string; path: string }[];
+  file: { status: 'ready'; name: string; size: number } | null;
+  journal: { status: 'empty' | 'indeterminate' | 'confirmed-metadata'; target?: { driveId: number; folder: string; name: string; size: number } };
+};
+export type TDriveTestReply = { state: TDriveTestState; message?: string; outcome?: { status: 'blocked' | 'indeterminate' | 'confirmed-metadata'; reason?: string } };
+
 export interface BoitierBridge {
   platform: string;
   tdriveDiagnostic?: () => Promise<TDriveDiagnostic | null>;
+  tdriveTest?: {
+    state: () => Promise<TDriveTestState>;
+    start: () => Promise<TDriveTestReply>;
+    refresh: () => Promise<TDriveTestReply>;
+    drive: (id: number) => Promise<TDriveTestReply>;
+    folder: (path: string) => Promise<TDriveTestReply>;
+    up: () => Promise<TDriveTestReply>;
+    file: () => Promise<TDriveTestReply>;
+    send: () => Promise<TDriveTestReply>;
+    stop: () => Promise<TDriveTestReply>;
+  };
   /**
    * Signale à la fenêtre que l'interface est interactive. Absent dans un
    * navigateur : le pont entier l'est aussi.
