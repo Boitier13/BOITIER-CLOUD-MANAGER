@@ -8,9 +8,11 @@ vos comptes **Google Drive, MEGA, Shadow Drive et TeraBox** depuis une interface
 > faire. Toutes les informations affichées — comptes, dossiers, tailles, quotas —
 > viennent des fournisseurs connectés.
 >
-> L’accès est **en lecture seule** : l’application ne peut ni modifier, ni
-> déplacer, ni supprimer un fichier chez Google. Aucun mot de passe ne lui est
-> transmis : la connexion a lieu dans votre navigateur.
+> L’accès est très encadré : lecture, recherche et téléchargement, avec une
+> seule écriture distante — la mise à la corbeille d’un doublon confirmé dans
+> l’écran **Inventaire**. L’application ne supprime définitivement aucun
+> fichier et ne vide jamais les corbeilles. Aucun mot de passe Google ne lui
+> est transmis : la connexion a lieu dans votre navigateur.
 
 ## Démarrer
 
@@ -46,8 +48,9 @@ npm run package:win   # installeur Windows (nécessite Windows ou une CI Windows
 
 ## TeraBox : accès provisoire non officiel
 
-TeraBox est proposé en **lecture seule** via l’interface Web non officielle,
-en attendant une réponse à la demande d’API officielle. Cette méthode peut
+TeraBox est proposé en lecture et téléchargement via l’interface Web non
+officielle ; le nettoyage des doublons peut aussi y mettre un fichier précis
+à la corbeille. Cette méthode peut
 cesser de fonctionner ou être soumise aux conditions et restrictions de TeraBox.
 Elle ne contourne pas les vérifications de sécurité. Chaque compte est connecté
 séparément dans une fenêtre TeraBox ; le cookie de session est chiffré par
@@ -62,9 +65,10 @@ limites : [desktop/terabox/README.md](desktop/terabox/README.md).
 
 La connexion Google Drive repose sur trois principes :
 
-- **Lecture seule.** Le périmètre demandé est `drive.readonly` : lire, chercher et
-  télécharger. Aucune modification, aucun déplacement, aucune suppression n’est
-  possible depuis l’application.
+- **Lecture + corbeille contrôlée.** Google ne propose pas de périmètre
+  « corbeille seule » : l’application demande donc `drive`, mais ne s’en sert
+  pour écrire que dans le nettoyage des doublons, sur un fichier relu et
+  confirmé. Aucune suppression définitive, aucun vidage de corbeille.
 - **Aucun mot de passe Google.** L’autorisation se donne dans le navigateur
   système ; l’application reçoit un jeton et un jeton de rafraîchissement.
 - **Jetons chiffrés par Windows** (DPAPI via `safeStorage`), dans
@@ -78,7 +82,9 @@ La connexion Google Drive repose sur trois principes :
 2. **API et services → Bibliothèque** → activer **Google Drive API**.
 3. **Écran de consentement OAuth** → type **Externe**, nom + e-mail de support,
    puis ajouter votre adresse dans **Utilisateurs tests**.
-4. Ajouter le périmètre `.../auth/drive.readonly` (+ `openid`, `email`, `profile`).
+4. Ajouter le périmètre `.../auth/drive` (+ `openid`, `email`, `profile`). Sans
+   lui, Google refuse la mise à la corbeille des doublons ; les comptes déjà
+   connectés doivent être reconnectés une fois pour accorder ce périmètre.
 5. **Identifiants → Créer des identifiants → ID client OAuth → Application de bureau**.
 6. Copier l’**identifiant client** et le **secret client** dans l’application :
    *Clouds → Google Drive → Configurer*. Ils sont chiffrés localement (ou, en
@@ -87,6 +93,37 @@ La connexion Google Drive repose sur trois principes :
 Aucune URL de redirection à déclarer : le client « Application de bureau » autorise
 une boucle locale `http://127.0.0.1:<port>/callback` avec un port éphémère, et
 l’application utilise PKCE (S256) + `state`.
+
+### Nettoyage automatique des doublons
+
+L’écran **Inventaire** enchaîne les deux temps :
+
+1. un inventaire complet, en métadonnées seulement, des comptes choisis ;
+2. un plan de doublons **probables** (même nom normalisé et même taille
+   exacte), où l’exemplaire conservé suit la priorité **TeraBox → Shadow
+   Drive → Google Drive → MEGA**, puis l’ordre de priorité de vos comptes
+   (de `boitierecup` à `firstboitier1+5`).
+
+Avant de supprimer quoi que ce soit, deux boutons exportent ce plan dans un
+document à relire chez vous : **Plan lisible (HTML)** — groupes « À GARDER » /
+« À SUPPRIMER — À VÉRIFIER », chemins complets, cases à cocher, ouvrable dans
+le navigateur ou Word (PDF/DOCX) — et **Plan CSV (Excel)** pour tableur.
+L’export couvre tout le plan, pas seulement le lot sélectionné.
+
+Le nettoyage commence par un lot de test de **10 copies**. Chaque fichier est
+relu chez son fournisseur juste avant l’opération ; si le nom, la taille ou
+la date ont changé, ou si l’exemplaire à conserver n’est plus confirmé, la
+copie est ignorée et le motif apparaît dans le rapport CSV. Après trois
+échecs consécutifs sur un compte, ses copies restantes sont ignorées pour le
+lot. Les fichiers partent dans la corbeille de leur service ; BCM ne la vide
+jamais et ne propose aucune suppression définitive.
+
+> **Shadow Drive, cas particulier :** la suppression WebDAV ne rejoint la
+> corbeille du serveur que si l’application « fichiers supprimés » y est
+> active. Après le lot de test, contrôlez la corbeille Shadow Drive avant de
+> lancer un lot suivant ; sans corbeille active côté serveur, arrêtez le
+> nettoyage pour ce fournisseur. De même, TeraBox passe par son interface Web
+> non officielle : validez d’abord le lot de test dans la corbeille TeraBox.
 
 ### Limites à connaître
 
@@ -291,10 +328,11 @@ l'arborescence. La commande est sur **chaque** ligne de dossier (icône dédiée
 désormais visible sans survol) et dans la barre d'outils quand on est déjà dans
 le dossier (« Ce dossier »).
 
-**Ce que MEGA ne permet pas ici.** Ni suppression ni déplacement ni renommage :
-l'application ne fait que lire, télécharger et envoyer. Les dossiers partagés
-d'un autre compte ne sont pas listés — MEGA n'a pas d'équivalent au « partagé
-avec moi » de Drive.
+**Ce que MEGA ne permet pas ici.** Ni suppression définitive, ni déplacement
+libre, ni renommage : en dehors du nettoyage des doublons, l'application lit,
+télécharge et envoie. Dans ce nettoyage, MEGA reçoit `delete(false)`, qui
+place le fichier dans sa corbeille. Les dossiers partagés d'un autre compte
+ne sont pas listés — MEGA n'a pas d'équivalent au « partagé avec moi » de Drive.
 
 **Limites des comptes gratuits.** MEGA applique un **quota de transfert**
 distinct du stockage : au-delà, les téléchargements et les envois sont refusés.
@@ -341,11 +379,12 @@ retombé — tant qu'il est actif côté MEGA, aucune reconnexion ne passe.
 
 ### Téléverser : ce que l'application ne fait pas
 
-L'application demande une seule autorisation, `drive.readonly` : elle ne peut
-techniquement rien écrire chez Google — ni renommer, ni supprimer, ni envoyer.
-Le bouton **Ouvrir dans Drive** comble le manque sans changer cette promesse :
-il ouvre le dossier consulté dans Google Drive, où le glisser-déposer est prévu
-pour cela. Aucune reconnexion de compte n'est nécessaire.
+L’application demande l’autorisation Google `drive`, mais son code ne
+l’utilise pour écrire que dans le nettoyage des doublons : mise à la
+corbeille d’un fichier relu et confirmé, jamais d’envoi, de renommage ni de
+suppression définitive chez Google. Le bouton **Ouvrir dans Drive** reste
+disponible pour les autres opérations, dans l’interface officielle de Google.
+Les comptes autorisés avant ce changement doivent être reconnectés une fois.
 
 ### Les comptes ne doivent jamais disparaître
 
@@ -513,11 +552,10 @@ rejette alors la valeur. Dans ce cas seulement, un nom de domaine propre (10 à
 
 #### Ce que la publication ne demande pas
 
-- **Aucun paiement.** La vérification des périmètres restreints (dont
-  `drive.readonly`) est gratuite. L’audit de sécurité annuel payant (CASA) ne
-  concerne que les applications qui font transiter les données des utilisateurs
-  par un serveur : ce n’est pas le cas ici, l’application parle directement de
-  la machine à Google.
+- **Aucun paiement pour publier l’écran de consentement.** Les exigences de
+  vérification dépendent des périmètres demandés ; rester « publié mais non
+  vérifié » suffit pour cet usage personnel. L’application parle directement
+  de la machine à Google, sans serveur intermédiaire.
 - **Aucune vérification.** Rester « publié mais non vérifié » est un état stable
   et autorisé. L’application fonctionne intégralement.
 - **Aucun changement pour l’écran d’avertissement** : il s’affiche comme
@@ -535,7 +573,7 @@ Vous en restez l’unique utilisateur, quel que soit le nombre de vos comptes.
 npm run verify:desktop    # enchaîne tout ce qui suit
 npm run typecheck         # types de l'interface
 npm run desktop:typecheck # types du processus principal
-npm run desktop:test      # 206 contrôles : OAuth/PKCE, coffre chiffré, quota,
+npm run desktop:test      # 230 contrôles : OAuth/PKCE, coffre chiffré, quota,
                           # adresses Gmail et alias,
                           # exploration, fichiers partagés, recherche,
                           # téléchargement réel, dossier entier, stockage,
@@ -549,10 +587,14 @@ npm run desktop:test      # 206 contrôles : OAuth/PKCE, coffre chiffré, quota,
                           # notification de fin de transfert, repères de
                           # démarrage, MEGA : session chiffrée et
                           # conversions de fichiers, coffre protégé contre
-                          # la perte de comptes) —
+                          # la perte de comptes), inventaire et
+                          # nettoyage des doublons (priorités, revérifications,
+                          # plan lisible CSV/HTML exporté avant suppression,
+                          # corbeille MEGA non définitive, refus sur écart) —
                           # sans réseau, faux Google
 npm run verify:interface  # les écrans sans compte, avec un compte simulé,
-                          # avec neuf comptes, et la recherche à deux portées
+                          # avec neuf comptes, la recherche à deux portées et
+                          # un nettoyage de doublon simulé de bout en bout
 npm run desktop:paths     # la fenêtre charge dist/ en file://, et possède ses
                           # garde-fous de démarrage (signal de vie, délai, journal)
 npm run desktop:package-test # contenu de l'archive : complet, sans secret,
@@ -680,6 +722,12 @@ la cause certaine. Les mesures prises pour réduire le travail de fond sont :
 - les sessions MEGA inutilisées sont libérées localement (deux conservées en
   règle générale, davantage si des opérations actives les retiennent) ;
 - les récents MEGA sont traités un compte à la fois, avec 1,5 s entre lectures.
+
+**0.26.0 — Plan des doublons lisible :** l’écran Inventaire exporte désormais le plan complet des doublons dans un document à relire avant toute suppression — HTML autonome (groupes « À GARDER » / « À SUPPRIMER — À VÉRIFIER », chemins complets, recherche, filtres, cases à cocher, convertible en PDF/DOCX via le navigateur ou Word) et CSV pour Excel/LibreOffice. Un inventaire partiel est signalé dans le document lui-même.
+
+**0.25.0 — Nettoyage des doublons :** après un inventaire complet, BCM repère les doublons probables (même nom normalisé et même taille), conserve l’exemplaire prioritaire (TeraBox, puis Shadow Drive, Google Drive, MEGA) et peut mettre les copies sélectionnées à la corbeille par lots contrôlés, à commencer par un test de 10 fichiers. Chaque fichier est relu avant l’opération, un rapport CSV consigne les réussites, ignorés et échecs, et aucune suppression définitive n’est proposée. Les comptes Google doivent être reconnectés une fois pour autoriser la corbeille ; pensez à ajouter le périmètre `auth/drive` dans Google Cloud.
+
+**0.24.0 — Export d’inventaire :** nouvel écran **Inventaire** pour parcourir, en métadonnées seulement, les comptes Google Drive, MEGA, Shadow Drive et TeraBox sélectionnés. Export CSV pour Excel/LibreOffice et rapport HTML autonome convertible en PDF ou DOCX ; les dossiers illisibles sont signalés sans interrompre le parcours. La mise à jour conserve les comptes et sessions déjà enregistrés sur l’ordinateur.
 
 **0.23.15 — TeraBox provisoire :** accès Web non officiel en lecture seule, comptes séparés, exploration et téléchargements ; file globale pour les transferts réels, et précautions au rechargement. La reprise TeraBox repart de zéro et des essais restent nécessaires.
 
@@ -910,6 +958,7 @@ Pour publier une version : mettre à jour `version` dans `package.json`, puis
 | **Favoris** | Collection multi-comptes, recherche, répartition par type |
 | **Récents** | Flux transversal des derniers fichiers **modifiés** (7 / 30 / 90 jours), filtre par nom, téléchargement direct ; la limite de l’API — Google ne transmet pas la date d’ouverture — est écrite sur l’écran |
 | **Stockage** | Espace **total** du compte (Drive + Gmail + Photos) et répartition mesurée par type de fichier ; ce qui n’est pas mesurable est annoncé comme tel, jamais estimé |
+| **Inventaire** | Export de l’arborescence des comptes connectés (chemin complet, type, taille, date de modification) en **CSV** pour Excel/LibreOffice et en **rapport HTML autonome** convertible en PDF (impression) ou en DOCX (ouverture dans Word) ; seuls les métadonnées sont lues, aucun contenu n’est téléchargé |
 | **Paramètres** | Thème sombre/clair, densité, dossier cible, transferts simultanés, réinitialisation |
 
 Raccourcis : `Ctrl+1…6`, `Ctrl+,`, `Ctrl+A` (sélection), `Échap`, `?`.
@@ -927,6 +976,16 @@ totale — affiché avant tout transfert. Rien ne s’écrit avant la confirmati
 Chaque fichier arrive à sa place (`Téléchargements/Projets/2026/Devis.pdf`) ; les
 documents Docs, Sheets et Slides sont exportés, les autres types Google natifs non pris en charge sont signalés, et un dossier très volumineux
 annonce un plan partiel plutôt que de bloquer la fenêtre.
+
+**Exporter l’inventaire.** L’écran **Inventaire** parcourt récursivement les
+comptes connectés que vous cochez (Google Drive, MEGA, Shadow Drive, TeraBox),
+en réutilisant leurs sessions déjà ouvertes. Chaque ligne donne le cloud, le
+compte, le chemin complet, le nom, le type, la taille et la date de
+modification. Un dossier illisible devient une ligne d’erreur et le parcours
+continue. Le **CSV** (point-virgule, UTF-8) s’ouvre directement dans Excel ou
+LibreOffice ; le **rapport HTML autonome** contient un résumé par compte, une
+arborescence dépliable et un tableau cherchable — il s’imprime en PDF depuis le
+navigateur et s’ouvre dans Word pour être enregistré en `.docx`.
 
 **Récents.** Un flux unique, tous comptes confondus, trié par date de modification.
 La nuance est assumée et écrite sur l’écran : Google Drive n’expose **pas** la
@@ -977,7 +1036,7 @@ desktop/
     ├── oauth.ts        Boucle locale 127.0.0.1, PKCE S256, échange et révocation
     ├── vault.ts        Coffre chiffré (DPAPI via safeStorage), écriture atomique
     ├── tokens.ts       Session : rafraîchissement silencieux, quota, expiration
-    ├── drive.ts        API Drive v3 en lecture seule (list, search, about, media)
+    ├── drive.ts        API Drive v3 (list, search, about, media, corbeille contrôlée)
     ├── downloads.ts    Téléchargement réel (.part → renommage), pause, reprise
     ├── tree.ts         Parcours d'un dossier pour un téléchargement en lot (plan)
     ├── storage.ts      Répartition du stockage : quota exact + sommes bornées

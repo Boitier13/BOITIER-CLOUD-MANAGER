@@ -47,6 +47,9 @@ contextBridge.exposeInMainWorld('boitier', {
   note: (message) => ipcRenderer.send('desktop:note', message),
   /** Ouvre le journal de démarrage : plus besoin de retrouver le chemin à la main. */
   openLog: () => invoke('desktop:open-log'),
+  /** Enregistre un inventaire CSV/HTML via la boîte de dialogue du système. */
+  saveInventoryFile: (suggestedName, content) =>
+    invoke('desktop:save-inventory', suggestedName, content),
   google: {
     status: () => invoke('google:status'),
     setClient: (clientId, clientSecret) => invoke('google:set-client', clientId, clientSecret),
@@ -67,6 +70,8 @@ contextBridge.exposeInMainWorld('boitier', {
     refresh: (accountId) => invoke('google:refresh', accountId),
     folder: () => invoke('google:folder'),
     locate: (accountId, fileId) => invoke('google:locate', accountId, fileId),
+    inspect: (accountId, fileId) => invoke('google:inspect', accountId, fileId),
+    trash: (request) => invoke('google:trash', request),
     chooseFolder: () => invoke('desktop:choose-folder'),
     openFolder: (path) => invoke('desktop:open-folder', path),
     openDirectory: (path) => invoke('desktop:open-directory', path),
@@ -96,6 +101,8 @@ contextBridge.exposeInMainWorld('boitier', {
     plan: (id, folder) => invoke('terabox:plan', id, folder),
     prepareFolders: (base, paths) => invoke('terabox:prepare-folders', base, paths),
     download: (request) => invoke('terabox:download', request),
+    inspect: (id, file) => invoke('terabox:inspect', id, file),
+    trash: (request) => invoke('terabox:trash', request),
     pause: (id) => invoke('terabox:pause', id),
     resume: (id) => invoke('terabox:resume', id),
     cancel: (id) => invoke('terabox:cancel', id),
@@ -112,6 +119,8 @@ contextBridge.exposeInMainWorld('boitier', {
     plan: (id, folder) => invoke('shadow:plan', id, folder),
     prepareFolders: (base, paths) => invoke('shadow:prepare-folders', base, paths),
     download: (request) => invoke('shadow:download', request),
+    inspect: (id, file) => invoke('shadow:inspect', id, file),
+    trash: (request) => invoke('shadow:trash', request),
     pause: (id) => invoke('shadow:pause', id),
     resume: (id) => invoke('shadow:resume', id),
     cancel: (id) => invoke('shadow:cancel', id),
@@ -132,6 +141,8 @@ contextBridge.exposeInMainWorld('boitier', {
     cancel: (id) => invoke('mega:cancel', id),
     /** Ouvre la boîte de dialogue du système, puis téléverse les fichiers choisis. */
     upload: (accountId, folderId) => invoke('mega:upload', accountId, folderId),
+    inspect: (accountId, fileId) => invoke('mega:inspect', accountId, fileId),
+    trash: (request) => invoke('mega:trash', request),
     onUpload: (listener) => {
       const handler = (_event, event) => listener(event);
       ipcRenderer.on('mega:upload-event', handler);

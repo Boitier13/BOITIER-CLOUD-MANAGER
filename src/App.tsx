@@ -21,6 +21,7 @@ import { marquerPhase, traceRendu } from './lib/trace';
 import { isRealAccount } from './lib/google';
 import { Storage } from './pages/Storage';
 import { Recent } from './pages/Recent';
+import { Inventory } from './pages/Inventory';
 import { Downloads } from './pages/Downloads';
 import { Favorites } from './pages/Favorites';
 import { Settings } from './pages/Settings';
@@ -112,6 +113,9 @@ export default function App() {
       } else if (key === '6') {
         event.preventDefault();
         navigate({ name: 'recent' });
+      } else if (key === '8') {
+        event.preventDefault();
+        navigate({ name: 'inventory' });
       } else if (key === ',') {
         event.preventDefault();
         navigate({ name: 'settings' });
@@ -175,6 +179,8 @@ export default function App() {
         return <Favorites onOpenEntry={openEntry} />;
       case 'storage':
         return <Storage onNavigate={navigate} />;
+      case 'inventory':
+        return <Inventory />;
       case 'recent':
         return <Recent onNavigate={navigate} />;
       case 'settings':

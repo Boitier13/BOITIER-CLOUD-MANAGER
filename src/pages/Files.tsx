@@ -351,7 +351,7 @@ export function Files() {
           </p>
           <p className="empty__text">
             {state.accounts.length === 0
-              ? 'Connectez votre compte Google pour parcourir vos fichiers. L’application lit uniquement ce que vous autorisez : rien n’est copié, déplacé ni supprimé.'
+              ? 'Connectez votre compte Google pour parcourir vos fichiers. Rien n’est copié ni déplacé ici ; les doublons ne partent à la corbeille que depuis l’écran Inventaire, après confirmation.'
               : 'Choisissez un compte dans la liste de gauche pour afficher son contenu.'}
           </p>
           <div className="empty__actions">

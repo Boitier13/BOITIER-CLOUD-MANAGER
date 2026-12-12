@@ -1,4 +1,9 @@
-/** Façade lecture seule, indépendante du protocole Web non officiel. */
+/**
+ * Façade indépendante du protocole Web non officiel.
+ *
+ * Lecture et téléchargement dominent ; la seule écriture est la mise à la
+ * corbeille d'un fichier précis, revérifiée avant et après l'appel.
+ */
 import { TeraBoxVault, type TeraBoxStoredAccount } from './vault.ts';
 import { TeraBoxWebClient } from './web-client.ts';
 import type { TeraBoxEntry, TeraBoxReader, WebReaderFactory } from './provider.ts';
@@ -6,6 +11,10 @@ import { mkdir } from 'node:fs/promises';
 import { DownloadManager, relativeDir, type DownloadEvent } from '../google/downloads.ts';
 import type { FolderPlan } from '../google/tree.ts';
 import { mimeFromName, sortRemoteFiles, type RemoteFile } from '../mega/files.ts';
+import {
+  assertExpectedRemoteFile,
+  type ExpectedRemoteFile,
+} from '../remote-trash.ts';
 
 function publicAccount(account: TeraBoxStoredAccount) {
   return { accountId: account.id, name: account.name, usedBytes: account.usedBytes, quotaBytes: account.quotaBytes, status: 'connected' as const };
@@ -100,6 +109,45 @@ export class TeraBoxService {
     let path = '';
     return segments.map((name) => { path += `/${name}`; return { id: pathId(path), name }; });
   }
+  /** Relit un fichier précis en relisant son dossier parent. */
+  async inspect(id: string, fileId: string): Promise<RemoteFile> {
+    const client = await this.client(id);
+    const path = decodePath(fileId);
+    if (path === '/') throw new Error('Fichier TeraBox introuvable.');
+    const parent = path.slice(0, path.lastIndexOf('/')) || '/';
+    const found = (await client.list(parent)).find((entry) => entry.path === path);
+    if (!found || found.directory) throw new Error('Fichier TeraBox introuvable.');
+    return toFile(found);
+  }
+
+  /**
+   * Met un fichier à la corbeille TeraBox, après double relecture.
+   *
+   * L'API Web étant non officielle, un refus ou une réponse ambiguë arrête le
+   * lot pour ce compte plutôt que de continuer à l'aveugle.
+   */
+  async trash(request: {
+    accountId: string;
+    fileId: string;
+    expected: ExpectedRemoteFile;
+  }): Promise<{ trashed: true; name: string }> {
+    const client = await this.client(request.accountId);
+    if (!client.trash) throw new Error('Mise à la corbeille TeraBox indisponible.');
+    const path = decodePath(request.fileId);
+    const before = await this.inspect(request.accountId, request.fileId);
+    assertExpectedRemoteFile(before, request.expected, 'TeraBox');
+    await client.trash(path);
+    try {
+      await this.inspect(request.accountId, request.fileId);
+      throw new Error('TeraBox n’a pas confirmé la mise à la corbeille.');
+    } catch (cause) {
+      if (cause instanceof Error && /introuvable/.test(cause.message)) {
+        return { trashed: true, name: before.name };
+      }
+      throw cause;
+    }
+  }
+
   async recent(id: string, limit = 200): Promise<RemoteFile[]> {
     const client = await this.client(id); const pending = ['/']; const files: RemoteFile[] = [];
     let folders = 0;

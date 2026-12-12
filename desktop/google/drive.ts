@@ -1,9 +1,9 @@
 /**
- * Accès en lecture seule à l'API Google Drive v3.
+ * Accès à l'API Google Drive v3.
  *
- * Aucune fonction de ce module ne modifie, ne déplace ni ne supprime quoi que
- * ce soit : les seuls appels sortants sont `files.list`, `about.get` et
- * `files.get?alt=media`.
+ * Lecture, recherche et téléchargement dominent ; la seule écriture est
+ * `trashFile`, qui met un fichier à la corbeille (jamais de suppression
+ * définitive) après relecture de ses métadonnées par le service appelant.
  */
 
 import { bearer, type Endpoints } from './endpoints.ts';
@@ -299,6 +299,49 @@ export async function readFileMeta(
   url.searchParams.set('supportsAllDrives', 'true');
   const raw = await fetchJson<Record<string, unknown>>(url.toString(), token, signal);
   return toItem(raw);
+}
+
+/**
+ * Met un fichier à la corbeille Drive.
+ *
+ * `files.update` avec `trashed: true` est réversible depuis la corbeille
+ * Google ; l'application ne connaît volontairement aucun appel de suppression
+ * définitive.
+ */
+export async function trashFile(
+  endpoints: Endpoints,
+  token: string,
+  fileId: string,
+  signal?: AbortSignal,
+): Promise<DriveItem & { trashed: boolean }> {
+  const url = new URL(`${endpoints.drive}/files/${encodeURIComponent(fileId)}`);
+  url.searchParams.set('fields', 'id,name,mimeType,size,modifiedTime,parents,trashed');
+  url.searchParams.set('supportsAllDrives', 'true');
+  const response = await fetch(url.toString(), {
+    method: 'PATCH',
+    headers: { ...bearer(token), 'content-type': 'application/json' },
+    body: JSON.stringify({ trashed: true }),
+    signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    let message = `Drive a répondu ${response.status}`;
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: string } };
+      if (parsed.error?.message) message = parsed.error.message;
+    } catch {
+      /* corps illisible */
+    }
+    if (response.status === 403 && /insufficient|permission|scope/i.test(`${message} ${text}`)) {
+      message =
+        'Google Drive refuse la mise à la corbeille : reconnectez ce compte pour autoriser le nettoyage des doublons, puis réessayez.';
+    }
+    const error = new Error(message) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
+  const raw = (await response.json()) as Record<string, unknown>;
+  return { ...toItem(raw), trashed: raw.trashed === true };
 }
 
 /**

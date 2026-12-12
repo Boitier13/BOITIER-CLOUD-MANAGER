@@ -130,6 +130,27 @@ export type GoogleDownloadRequest = {
   subPath?: string;
 };
 
+/** Ce que l'inventaire a vu d'un fichier : la suppression doit retrouver ceci, à l'octet près. */
+export type RemoteFileExpectation = {
+  name: string;
+  size: number;
+  /** Date ISO vue pendant l'inventaire ; vide si le fournisseur ne la donne pas. */
+  modified?: string;
+};
+
+/** Demande de mise à la corbeille d'un seul fichier, revérifiée côté processus principal. */
+export type RemoteFileTrashRequest = {
+  accountId: string;
+  fileId: string;
+  expected: RemoteFileExpectation;
+};
+
+export type RemoteFileTrashResult = {
+  /** Le fichier a quitté son emplacement d'origine pour la corbeille du service. */
+  trashed: true;
+  name: string;
+};
+
 export type GoogleDownloadEvent = {
   id: string;
   status: 'running' | 'paused' | 'done' | 'error';
@@ -202,6 +223,12 @@ export interface BoitierBridge {
   note?: (message: string) => void;
   /** Ouvre le journal de démarrage ; renvoie son chemin, ou `null`. */
   openLog?: () => Promise<string | null>;
+  /**
+   * Enregistre un inventaire (CSV ou HTML) via la boîte de dialogue du
+   * système. Renvoie le chemin choisi, ou `null` si l'utilisateur a annulé.
+   * Absent dans un navigateur : l'écran retombe sur un téléchargement Blob.
+   */
+  saveInventoryFile?: (suggestedName: string, content: string) => Promise<string | null>;
   /** Mises à jour automatiques (absent dans un navigateur). */
   updater?: {
     state(): Promise<UpdateState>;
@@ -246,6 +273,10 @@ export interface BoitierBridge {
     folder?(): Promise<string>;
     /** Chemin d'un élément, de la racine du compte à son dossier parent. */
     locate?(accountId: string, fileId: string): Promise<{ id: string; name: string }[]>;
+    /** Relit un fichier précis avant un nettoyage de doublons. */
+    inspect?(accountId: string, fileId: string): Promise<GoogleFile>;
+    /** Met un fichier précis à la corbeille Drive (jamais de suppression définitive). */
+    trash?(request: RemoteFileTrashRequest): Promise<RemoteFileTrashResult>;
     /** Boîte de dialogue du système : dossier de destination choisi. */
     chooseFolder?(): Promise<string | null>;
     onDownload(listener: (event: GoogleDownloadEvent) => void): () => void;
@@ -270,6 +301,8 @@ export interface BoitierBridge {
     pause(id: string): Promise<void>;
     resume(id: string): Promise<boolean>;
     cancel(id: string): Promise<void>;
+    inspect?(accountId: string, fileId: string): Promise<GoogleFile>;
+    trash?(request: RemoteFileTrashRequest): Promise<RemoteFileTrashResult>;
   };
   shadow?: {
     accounts(): Promise<ShadowAccountInfo[]>;
@@ -286,6 +319,8 @@ export interface BoitierBridge {
     pause(id: string): Promise<void>;
     resume(id: string): Promise<boolean>;
     cancel(id: string): Promise<void>;
+    inspect?(accountId: string, fileId: string): Promise<GoogleFile>;
+    trash?(request: RemoteFileTrashRequest): Promise<RemoteFileTrashResult>;
   };
   /**
    * MEGA : même forme de données que Google, session distincte.
@@ -310,6 +345,8 @@ export interface BoitierBridge {
     resume(id: string): Promise<boolean>;
     cancel(id: string): Promise<void>;
     upload(accountId: string, folderId: string): Promise<{ sent: number }>;
+    inspect?(accountId: string, fileId: string): Promise<GoogleFile>;
+    trash?(request: RemoteFileTrashRequest): Promise<RemoteFileTrashResult>;
     onUpload(listener: (event: MegaUploadEvent) => void): () => void;
   };
 }

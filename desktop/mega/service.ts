@@ -29,6 +29,10 @@ import {
   type RemoteFile,
 } from './files.ts';
 import type { MegaSession } from './session.ts';
+import {
+  assertExpectedRemoteFile,
+  type ExpectedRemoteFile,
+} from '../remote-trash.ts';
 
 /** Progression d'un téléversement (forme propre, l'interface a sa file). */
 export interface UploadEvent {
@@ -218,6 +222,55 @@ export class MegaService {
   /** Espace utilisé et total du compte. */
   async usage(accountId: string): Promise<{ usedBytes: number; quotaBytes: number }> {
     return this.session.mesurer(accountId);
+  }
+
+  /** Relit un fichier précis avant un nettoyage de doublons. */
+  async inspect(accountId: string, fileId: string): Promise<RemoteFile> {
+    this.session.retenir(accountId);
+    try {
+      const storage = await this.session.storage(accountId);
+      const node = storage.files[fileId];
+      if (!node || node.directory) throw new Error('fichier MEGA introuvable');
+      if (storage.trash && node.parent === storage.trash) {
+        throw new Error('fichier MEGA déjà dans la corbeille');
+      }
+      return toRemoteFile(node, node.parent?.nodeId);
+    } finally {
+      this.session.relacher(accountId);
+    }
+  }
+
+  /**
+   * Met un fichier dans la corbeille MEGA (`delete(false)` chez `megajs`).
+   *
+   * La suppression définitive (`delete(true)`) n'est volontairement exposée
+   * nulle part : l'application ne vide pas non plus la corbeille.
+   */
+  async trash(request: {
+    accountId: string;
+    fileId: string;
+    expected: ExpectedRemoteFile;
+  }): Promise<{ trashed: true; name: string }> {
+    this.session.retenir(request.accountId);
+    try {
+      const storage = await this.session.storage(request.accountId);
+      const node = storage.files[request.fileId];
+      if (!node || node.directory) throw new Error('fichier MEGA introuvable');
+      if (storage.trash && node.parent === storage.trash) {
+        throw new Error('fichier MEGA déjà dans la corbeille');
+      }
+      const before = toRemoteFile(node, node.parent?.nodeId);
+      assertExpectedRemoteFile(before, request.expected, 'MEGA');
+      await node.delete(false);
+      return { trashed: true, name: before.name };
+    } catch (cause) {
+      if (cause instanceof Error && /suppression annulée|déjà dans la corbeille/.test(cause.message)) {
+        throw cause;
+      }
+      throw new Error(messageErreurMega(cause));
+    } finally {
+      this.session.relacher(request.accountId);
+    }
   }
 
   /* ------------------------------------------------------------------------

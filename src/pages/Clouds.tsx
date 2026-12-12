@@ -178,16 +178,14 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
               ? provider === 'terabox'
                 ? `${formatDecimal(realAccounts.length)} compte(s) TeraBox connecté(s) — accès Web provisoire.`
                 : provider === 'shadow'
-                ? `${formatDecimal(realAccounts.length)} compte(s) Shadow Drive connecté(s) — lecture et téléchargement.`
+                ? `${formatDecimal(realAccounts.length)} compte(s) Shadow Drive connecté(s) — lecture, téléchargement et corbeille contrôlée des doublons.`
                 : provider === 'mega'
                 ? `${formatDecimal(realAccounts.length)} compte${
                     realAccounts.length > 1 ? 's' : ''
-                  } MEGA connecté${realAccounts.length > 1 ? 's' : ''} — lecture, téléchargement et envoi, ` +
-                  'sans suppression ni déplacement.'
+                  } MEGA connecté${realAccounts.length > 1 ? 's' : ''} — lecture, téléchargement, envoi et corbeille contrôlée des doublons.`
                 : `${formatDecimal(realAccounts.length)} compte${
                     realAccounts.length > 1 ? 's' : ''
-                  } Google connecté${realAccounts.length > 1 ? 's' : ''} en lecture seule — ` +
-                  'aucune modification n’est possible depuis cette application.'
+                  } Google connecté${realAccounts.length > 1 ? 's' : ''} — lecture, téléchargement et corbeille contrôlée des doublons, sans suppression définitive.`
               : provider === 'terabox'
                 ? 'Aucun compte connecté. Connectez TeraBox avec votre session Web.'
                 : provider === 'shadow'
@@ -399,12 +397,12 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                       className="badge badge--live"
                       title={
                         provider === 'mega'
-                          ? 'Compte MEGA connecté — lecture, téléchargement et envoi, sans suppression'
-                          : `Compte ${def.name} connecté — accès en lecture seule`
+                          ? 'Compte MEGA connecté — lecture, téléchargement, envoi et corbeille contrôlée des doublons'
+                          : `Compte ${def.name} connecté — lecture, téléchargement et corbeille contrôlée des doublons`
                       }
                     >
                       <LockKeyhole size={9} />
-                      {provider === 'mega' ? 'Lecture et envoi' : 'Lecture seule'}
+                      {provider === 'mega' ? 'Lecture, envoi + corbeille' : 'Lecture + corbeille'}
                     </span>
                   </span>
                   <span className="account-row__email">{account.email}</span>
@@ -582,14 +580,16 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
         {realAccounts.length ? (
           provider === 'mega' ? (
             <>
-              <LockKeyhole size={11} /> Aucune suppression ni déplacement depuis cette
-              application. Le mot de passe MEGA n’est jamais conservé : seule la session est
+              <LockKeyhole size={11} /> Seule suppression possible : la mise à la
+              corbeille d’un doublon confirmé dans Inventaire, jamais définitive.
+              Le mot de passe MEGA n’est jamais conservé : seule la session est
               enregistrée, chiffrée par Windows.
             </>
           ) : (
             <>
-              <LockKeyhole size={11} /> Accès en lecture seule : aucun fichier ne peut être
-              supprimé, déplacé ni modifié depuis cette application. {provider === 'shadow' ? 'Le jeton WebDAV est conservé chiffré par Windows.' : provider === 'terabox' ? 'La session Web provisoire est chiffrée par Windows.' : 'Le jeton Google ne circule pas dans l’interface.'}
+              <LockKeyhole size={11} /> Lecture et téléchargement ; seule écriture
+              possible : la mise à la corbeille d’un doublon confirmé dans
+              Inventaire, jamais définitive. {provider === 'shadow' ? 'Le jeton WebDAV est conservé chiffré par Windows.' : provider === 'terabox' ? 'La session Web provisoire est chiffrée par Windows.' : 'Le jeton Google ne circule pas dans l’interface.'}
             </>
           )
         ) : (

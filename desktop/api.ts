@@ -5,6 +5,8 @@
  */
 
 import { ipcMain, shell, type BrowserWindow, dialog } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
 import type { GoogleService } from './google/service.ts';
 import { isAllowedExternalUrl } from '../src/lib/driveLinks.ts';
 import type { DownloadEvent } from './google/downloads.ts';
@@ -17,6 +19,7 @@ import { loginTeraBox } from './terabox/login.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { inspectTDrive } from './tdrive/diagnostic.ts';
 import { log, logPath, sinceStart } from './log.ts';
+import type { ExpectedRemoteFile } from './remote-trash.ts';
 
 export const channels = {
   status: 'google:status',
@@ -39,6 +42,8 @@ export const channels = {
   folder: 'google:folder',
   /** Chemin d'un élément (recherche multi-comptes → dossier d'origine). */
   locate: 'google:locate',
+  inspect: 'google:inspect',
+  trash: 'google:trash',
   chooseFolder: 'desktop:choose-folder',
   event: 'google:download-event',
   openExternal: 'desktop:open-external',
@@ -60,6 +65,8 @@ export const channels = {
   timing: 'desktop:timing',
   /** Ouvre le journal de démarrage dans l'éditeur du système. */
   openLog: 'desktop:open-log',
+  /** Enregistrement d'un inventaire (CSV/HTML) choisi par l'utilisateur. */
+  saveInventory: 'desktop:save-inventory',
   teraboxAccounts: 'terabox:accounts',
   teraboxConnect: 'terabox:connect',
   teraboxDisconnect: 'terabox:disconnect',
@@ -71,6 +78,8 @@ export const channels = {
   teraboxPlan: 'terabox:plan',
   teraboxPrepareFolders: 'terabox:prepare-folders',
   teraboxDownload: 'terabox:download',
+  teraboxInspect: 'terabox:inspect',
+  teraboxTrash: 'terabox:trash',
   teraboxPause: 'terabox:pause',
   teraboxResume: 'terabox:resume',
   teraboxCancel: 'terabox:cancel',
@@ -85,6 +94,8 @@ export const channels = {
   shadowPlan: 'shadow:plan',
   shadowPrepareFolders: 'shadow:prepare-folders',
   shadowDownload: 'shadow:download',
+  shadowInspect: 'shadow:inspect',
+  shadowTrash: 'shadow:trash',
   shadowPause: 'shadow:pause',
   shadowResume: 'shadow:resume',
   shadowCancel: 'shadow:cancel',
@@ -98,6 +109,8 @@ export const channels = {
   megaUsage: 'mega:usage',
   megaPlan: 'mega:plan',
   megaDownload: 'mega:download',
+  megaInspect: 'mega:inspect',
+  megaTrash: 'mega:trash',
   megaPause: 'mega:pause',
   megaResume: 'mega:resume',
   megaCancel: 'mega:cancel',
@@ -113,6 +126,46 @@ export const channels = {
 } as const;
 
 
+
+/**
+ * Valide une demande de mise à la corbeille à la frontière IPC.
+ *
+ * L'interface est de confiance, mais un identifiant ou une taille corrompus
+ * ne doivent jamais devenir une suppression : bornes strictes, aucun chemin
+ * libre, et l'attente (nom/taille/date) reste celle de l'inventaire.
+ */
+function trashRequest(value: unknown): {
+  accountId: string;
+  fileId: string;
+  expected: ExpectedRemoteFile;
+} {
+  if (!value || typeof value !== 'object') throw new Error('Demande de suppression invalide.');
+  const request = value as {
+    accountId?: unknown;
+    fileId?: unknown;
+    expected?: { name?: unknown; size?: unknown; modified?: unknown };
+  };
+  const accountId = String(request.accountId ?? '');
+  const fileId = String(request.fileId ?? '');
+  const name = String(request.expected?.name ?? '');
+  const size = Number(request.expected?.size);
+  const modified = String(request.expected?.modified ?? '');
+  if (!accountId || accountId.length > 512) throw new Error('Compte à nettoyer invalide.');
+  if (!fileId || fileId.length > 8192 || fileId === 'root') {
+    throw new Error('Fichier à supprimer invalide.');
+  }
+  if (!name || name.length > 1024 || !Number.isSafeInteger(size) || size <= 0) {
+    throw new Error('Fichier à supprimer invalide.');
+  }
+  if (modified && (modified.length > 64 || Number.isNaN(Date.parse(modified)))) {
+    throw new Error('Date du fichier à supprimer invalide.');
+  }
+  return {
+    accountId,
+    fileId,
+    expected: { name, size, ...(modified ? { modified } : {}) },
+  };
+}
 
 let registered = false;
 
@@ -200,6 +253,10 @@ export function registerIpc(
   handle(channels.locate, (accountId: string, fileId: string) =>
     service.locate(accountId, fileId),
   );
+  handle(channels.inspect, (accountId: string, fileId: string) =>
+    service.inspect(String(accountId), String(fileId)),
+  );
+  handle(channels.trash, (request: unknown) => service.trash(trashRequest(request)));
 
   /* ------------------------------------------------------------------------
    * MEGA
@@ -228,6 +285,10 @@ export function registerIpc(
     handle(channels.megaPlan, (accountId: string, folderId: string) =>
       mega.service.plan(String(accountId), String(folderId ?? '')),
     );
+    handle(channels.megaInspect, (accountId: string, fileId: string) =>
+      mega.service.inspect(String(accountId), String(fileId ?? '')),
+    );
+    handle(channels.megaTrash, (request: unknown) => mega.service.trash(trashRequest(request)));
     handle(
       channels.megaDownload,
       (request: {
@@ -278,6 +339,8 @@ export function registerIpc(
     handle(channels.teraboxRecent, (id: string, limit?: number) => terabox.recent(String(id), limit));
     handle(channels.teraboxUsage, (id: string) => terabox.usage(String(id)));
     handle(channels.teraboxPlan, (id: string, folder: string) => terabox.plan(String(id), String(folder ?? 'root')));
+    handle(channels.teraboxInspect, (id: string, file: string) => terabox.inspect(String(id), String(file ?? '')));
+    handle(channels.teraboxTrash, (request: unknown) => terabox.trash(trashRequest(request)));
     handle(channels.teraboxPrepareFolders, (base: string, paths: string[]) => terabox.prepareFolders(String(base ?? ''), paths));
     handle(channels.teraboxDownload, (request: Parameters<TeraBoxService['download']>[0]) => guarded(request.id, () => terabox.download(request), () => terabox.pause(request.id)));
     handle(channels.teraboxPause, (id: string) => terabox.pause(String(id)));
@@ -296,6 +359,8 @@ export function registerIpc(
     handle(channels.shadowRecent, (id: string, limit?: number) => shadow.recent(String(id), limit));
     handle(channels.shadowUsage, (id: string) => shadow.usage(String(id)));
     handle(channels.shadowPlan, (id: string, folder: string) => shadow.plan(String(id), String(folder ?? 'root')));
+    handle(channels.shadowInspect, (id: string, file: string) => shadow.inspect(String(id), String(file ?? '')));
+    handle(channels.shadowTrash, (request: unknown) => shadow.trash(trashRequest(request)));
     handle(channels.shadowPrepareFolders, (base: string, paths: string[]) => shadow.prepareFolders(String(base ?? ''), paths));
     handle(channels.shadowDownload, (request: Parameters<ShadowService['download']>[0]) => guarded(request.id, () => shadow.download(request), () => shadow.pause(request.id)));
     handle(channels.shadowPause, (id: string) => shadow.pause(String(id)));
@@ -351,6 +416,41 @@ export function registerIpc(
     if (!chemin) return null;
     await shell.openPath(chemin);
     return chemin;
+  });
+
+  /**
+   * Enregistre l'inventaire généré par l'écran du même nom.
+   *
+   * Le contenu vient de l'interface (des métadonnées déjà affichables), mais
+   * l'écriture reste bornée : seuls `.csv` et `.html` sont acceptés, la taille
+   * est plafonnée, et c'est l'utilisateur qui choisit l'emplacement dans la
+   * boîte de dialogue du système. Rien n'est écrit sans ce choix.
+   */
+  handle(channels.saveInventory, async (suggestedName: string, content: string) => {
+    if (typeof content !== 'string') throw new Error('Inventaire invalide.');
+    if (Buffer.byteLength(content, 'utf8') > 128 * 1024 * 1024) {
+      throw new Error('Inventaire trop volumineux pour être enregistré.');
+    }
+    const cleaned = basename(String(suggestedName ?? '')).replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-');
+    const extension = extname(cleaned).toLowerCase();
+    if (extension !== '.csv' && extension !== '.html' && extension !== '.htm') {
+      throw new Error('Seuls les inventaires CSV et HTML peuvent être enregistrés.');
+    }
+    const options = {
+      title: 'Enregistrer l’inventaire des clouds',
+      defaultPath: cleaned || `inventaire-clouds${extension}`,
+      filters: [
+        extension === '.csv'
+          ? { name: 'Inventaire CSV (Excel)', extensions: ['csv'] }
+          : { name: 'Rapport HTML (PDF / Word)', extensions: ['html', 'htm'] },
+      ],
+    };
+    const result = _win
+      ? await dialog.showSaveDialog(_win, options)
+      : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return null;
+    await writeFile(result.filePath, content, 'utf8');
+    return result.filePath;
   });
 
   handle(channels.updateState, () => updater.snapshot());

@@ -101,6 +101,7 @@ async function parcours({ label, bridge, storage }) {
     'Favoris',
     'Récents',
     'Stockage',
+    'Inventaire',
     'Google Drive',
     'Paramètres',
   ]) {
@@ -151,6 +152,7 @@ for (const forbidden of ['démonstration', 'Démonstration', 'fictif', 'simulé'
  * façon de le vérifier : le faux pont répond quoi qu'on lui demande.
  */
 const listCalls = [];
+const savedInventory = [];
 const pontTrace = (name, result) => async (accountId) => {
   listCalls.push(`${name}:${accountId}`);
   return result;
@@ -162,6 +164,10 @@ const compte = await parcours({
     platform: 'win32',
     tdriveDiagnostic: async () => ({ cli: 'compatible', version: 'v2.4.0', daemon: 'unavailable', driveSelected: null, vault: 'unknown' }),
     ready: async () => true,
+    saveInventoryFile: async (name, content) => {
+      savedInventory.push({ name, content });
+      return `C:\\Exports\\${name}`;
+    },
     google: {
       status: async () => ({ configured: true, source: 'env' }),
       accounts: async () => [
@@ -251,7 +257,7 @@ check(
   compte.after['Google Drive'].includes('boitier.perso@gmail.com'),
   'écran du fournisseur',
 );
-check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text()));
+check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.test(compte.text()));
 
 /* --- 4. Vue « Partagés avec moi » --------------------------------------- */
 {
@@ -382,6 +388,167 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
     'récents : un fichier hors fenêtre est écarté',
     !/Vieux dossier/.test(body),
     'filtre de période appliqué',
+  );
+}
+
+/* --- 7bis. Inventaire : parcours métadonnées + export CSV ---------------- */
+{
+  const { doc, click, text } = compte;
+  const inventory = [...doc.querySelectorAll('.nav-item')].find((button) =>
+    (button.textContent ?? '').includes('Inventaire'),
+  );
+  check('inventaire : entrée présente dans la navigation', Boolean(inventory));
+  if (inventory) await click(inventory);
+  check(
+    'inventaire : le compte connecté est proposé',
+    text().includes('boitier.perso@gmail.com'),
+  );
+  check(
+    'inventaire : aucun téléchargement de contenu annoncé',
+    /aucun fichier n’est téléchargé/.test(text()),
+  );
+  const start = [...doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Lancer l’inventaire'),
+  );
+  check('inventaire : bouton de lancement présent', Boolean(start));
+  if (start) {
+    await click(start);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    check(
+      'inventaire : résultat résumé à l’écran',
+      /Résultat/.test(text()) && /Rapport annuel\.pdf/.test(text()) === false,
+      'le résumé compte sans lister le contenu',
+    );
+    const csvButton = [...doc.querySelectorAll('button')].find((button) =>
+      (button.textContent ?? '').includes('Télécharger le CSV'),
+    );
+    check('inventaire : export CSV proposé après le parcours', Boolean(csvButton));
+    if (csvButton) {
+      await click(csvButton);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const saved = savedInventory.find((item) => item.name.endsWith('.csv'));
+      check('inventaire : un fichier CSV est produit', Boolean(saved), saved?.name ?? 'aucun');
+      check(
+        'inventaire : le CSV contient chemins, dossiers et fichiers',
+        Boolean(saved?.content.includes('/Projets') && saved?.content.includes('Rapport annuel.pdf')),
+      );
+      check(
+        'inventaire : le CSV est au format Excel français',
+        Boolean(saved?.content.startsWith('\uFEFFCloud;Compte;')),
+      );
+    }
+    const htmlButton = [...doc.querySelectorAll('button')].find((button) =>
+      (button.textContent ?? '').includes('Télécharger le rapport HTML'),
+    );
+    if (htmlButton) {
+      await click(htmlButton);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const savedHtml = savedInventory.find((item) => item.name.endsWith('.html'));
+      check(
+        'inventaire : rapport HTML autonome produit (PDF / Word)',
+        Boolean(savedHtml?.content.includes('Arborescence') && savedHtml?.content.includes('Document Word (.docx)')),
+      );
+    }
+  }
+}
+
+/* --- 7ter. Nettoyage des doublons : un lot contrôlé ---------------------- */
+{
+  const trashCalls = [];
+  const savedFiles = [];
+  const filesById = {
+    keeper: {
+      id: 'keeper', name: 'Film Final.mp4', kind: 'file', mimeType: 'video/mp4',
+      size: 100, modified: '2026-01-01T00:00:00.000Z',
+    },
+    copy: {
+      id: 'copy', name: 'film-final.mp4', kind: 'file', mimeType: 'video/mp4',
+      size: 100, modified: '2026-01-01T00:00:00.000Z',
+    },
+    folder: {
+      id: 'folder', name: 'Films', kind: 'folder',
+      mimeType: 'application/vnd.google-apps.folder', size: 0,
+      modified: '2026-01-01T00:00:00.000Z',
+    },
+  };
+  const doublons = await parcours({
+    label: 'nettoyage doublons',
+    bridge: {
+      platform: 'win32',
+      ready: async () => true,
+      saveInventoryFile: async (name, content) => {
+        savedFiles.push({ name, content });
+        return `C:\\Exports\\${name}`;
+      },
+      google: {
+        status: async () => ({ configured: true, source: 'env' }),
+        accounts: async () => [{
+          accountId: 'g-dup', name: 'Boitier', email: 'boitierfirst7@gmail.com',
+          usedBytes: 100, quotaBytes: 1000, status: 'connected',
+        }],
+        onDownload: () => () => {},
+        list: async (_accountId, folderId) => folderId === 'root'
+          ? [filesById.keeper, filesById.folder]
+          : folderId === 'folder' ? [filesById.copy] : [],
+        search: async () => [],
+        shared: async () => [],
+        recent: async () => [],
+        download: async () => {},
+        inspect: async (_accountId, fileId) => filesById[fileId],
+        trash: async (request) => {
+          trashCalls.push(request);
+          return { trashed: true, name: request.expected.name };
+        },
+      },
+    },
+  });
+  const inventory = [...doublons.doc.querySelectorAll('.nav-item')].find((button) =>
+    (button.textContent ?? '').includes('Inventaire'),
+  );
+  if (inventory) await doublons.click(inventory);
+  const start = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Lancer l’inventaire'),
+  );
+  if (start) await doublons.click(start);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  check(
+    'doublons : groupe et exemplaire conservé affichés',
+    /Nettoyage des doublons/.test(doublons.text()) && /À garder/.test(doublons.text()),
+  );
+  const planButton = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Plan lisible (HTML)'),
+  );
+  check('doublons : plan lisible exportable avant suppression', Boolean(planButton));
+  if (planButton) await doublons.click(planButton);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const planFile = savedFiles.find((file) => file.name.startsWith('plan-doublons-'));
+  check(
+    'doublons : document HTML du plan enregistré',
+    Boolean(planFile) && planFile.name.endsWith('.html')
+      && planFile.content.includes('À GARDER')
+      && planFile.content.includes('À SUPPRIMER — À VÉRIFIER')
+      && planFile.content.includes('Film Final.mp4'),
+    planFile?.name ?? 'aucun fichier',
+  );
+  const launch = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Mettre à la corbeille…'),
+  );
+  check('doublons : lot de test sélectionné par défaut', Boolean(launch) && !launch.disabled);
+  if (launch) await doublons.click(launch);
+  const confirm = [...doublons.doc.querySelectorAll('button')].find((button) =>
+    (button.textContent ?? '').includes('Mettre 1 fichier(s) à la corbeille'),
+  );
+  check('doublons : confirmation explicite demandée', Boolean(confirm));
+  if (confirm) await doublons.click(confirm);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  check(
+    'doublons : une seule copie envoyée à la corbeille simulée',
+    trashCalls.length === 1 && trashCalls[0]?.fileId === 'copy',
+    `${trashCalls.length} appel(s)`,
+  );
+  check(
+    'doublons : résultat et rapport annoncés',
+    /Résultat du nettoyage/.test(doublons.text()) && /Rapport CSV/.test(doublons.text()),
   );
 }
 
@@ -2570,7 +2737,7 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
   check('ligne MEGA : le compte est affiché', /firstboitier2/.test(ligneTexte), ligneTexte.slice(0, 80));
   check(
     'ligne MEGA : le badge décrit ce que MEGA permet vraiment',
-    /Lecture et envoi/.test(ligneTexte) && !/Lecture seule/.test(ligneTexte),
+    /Lecture, envoi \+ corbeille/.test(ligneTexte) && !/Lecture seule/.test(ligneTexte),
     ligneTexte.slice(0, 120),
   );
 
@@ -2657,7 +2824,7 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
     `${nuage.doc.querySelectorAll('.account-row').length} ligne(s)`,
   );
 
-  // Côté Google, rien ne change : lecture seule et autorisation Google.
+  // Côté Google : lecture + corbeille contrôlée, et autorisation Google.
   const versGoogle = [...nuage.doc.querySelectorAll('.cloud-item, .nav-item')].find((button) =>
     /Google Drive/.test(button.textContent ?? ''),
   );
@@ -2666,8 +2833,8 @@ check('compte réel : lecture seule annoncée', /Lecture seule/.test(compte.text
   const ligneGoogle = nuage.doc.querySelector('.account-row');
   const texteGoogle = (ligneGoogle?.textContent ?? '').replace(/\s+/g, ' ');
   check(
-    'ligne Google : le badge reste « Lecture seule »',
-    /Lecture seule/.test(texteGoogle),
+    'ligne Google : le badge annonce « Lecture + corbeille »',
+    /Lecture \+ corbeille/.test(texteGoogle),
     texteGoogle.slice(0, 100),
   );
   check(

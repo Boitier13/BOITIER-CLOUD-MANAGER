@@ -81,7 +81,9 @@ export function GoogleSetupDialog({
       <div className="callout">
         <ShieldCheck size={13} />
         <span>
-          Autorisation en lecture seule. Vos identifiants sont chiffrés par Windows et ne
+          Autorisation de lecture et de mise à la corbeille contrôlée des
+          doublons : BCM ne supprime définitivement aucun fichier et ne vide
+          jamais la corbeille. Vos identifiants sont chiffrés par Windows et ne
           quittent jamais cet ordinateur.
         </span>
       </div>
@@ -183,7 +185,7 @@ export function GoogleConnectDialog({
       description={
         reconnecting
           ? 'Votre navigateur va s’ouvrir. Choisissez le compte à ré-autoriser : il sera mis à jour, pas dupliqué.'
-          : 'Votre navigateur va s’ouvrir pour autoriser l’accès en lecture seule.'
+          : 'Votre navigateur va s’ouvrir pour autoriser la lecture et le nettoyage contrôlé des doublons (corbeille uniquement).'
       }
       icon={<RefreshCw size={15} className={phase === 'waiting' ? 'spin' : ''} />}
       onClose={phase === 'waiting' ? () => undefined : onClose}

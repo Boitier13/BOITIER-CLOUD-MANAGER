@@ -96,6 +96,17 @@ const FILES = [
     trashed: true,
   },
   {
+    // Copie destinée au test de mise à la corbeille : hors racine, non
+    // partagée et ancienne, pour ne fausser ni l'exploration ni les récents.
+    id: 'file-doublon',
+    name: 'Doublon à jeter.mp4',
+    mimeType: 'video/mp4',
+    size: '123',
+    modifiedTime: '2020-01-01T00:00:00.000Z',
+    parents: ['shared-root'],
+    ownedByMe: false,
+  },
+  {
     id: 'file-doc',
     name: 'Compte rendu',
     mimeType: 'application/vnd.google-apps.document',
@@ -144,7 +155,7 @@ const server = createServer(async (req, res) => {
         access_token: ACCESS,
         refresh_token: REFRESH,
         expires_in: 3600,
-        scope: 'https://www.googleapis.com/auth/drive.readonly',
+        scope: 'https://www.googleapis.com/auth/drive',
       });
     }
     if (params.get('grant_type') === 'refresh_token') {
@@ -260,6 +271,11 @@ const server = createServer(async (req, res) => {
   if (fileMatch) {
     const file = FILES.find((item) => item.id === decodeURIComponent(fileMatch[1]));
     if (!file) return json(res, 404, { error: { message: 'File not found' } });
+    if (req.method === 'PATCH') {
+      const patch = JSON.parse((await readBody(req)) || '{}');
+      if (patch.trashed === true) file.trashed = true;
+      return json(res, 200, file);
+    }
     if (url.searchParams.get('alt') === 'media') {
       if (file.mimeType.startsWith('application/vnd.google-apps.')) {
         return json(res, 403, {
