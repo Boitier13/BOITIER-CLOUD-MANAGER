@@ -18,7 +18,12 @@ void app.whenReady().then(() => {
   const ses = session.defaultSession;
   // Bloque tout réseau et tout fichier local hors des trois ressources de l'essai.
   const allowed = new Set(['index.html', 'style.css', 'renderer.js'].map((f) => pathToFileURL(join(__dirname, f)).href));
-  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed.has(details.url) }));
+  let blockedMainFrame = false;
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    const cancel = !allowed.has(details.url);
+    if (cancel && details.resourceType === 'mainFrame') blockedMainFrame = true;
+    callback({ cancel });
+  });
   ses.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   const win = new BrowserWindow({
     width: 880, height: 830, minWidth: 650, minHeight: 600,
@@ -43,7 +48,7 @@ void app.whenReady().then(() => {
   if (process.argv.includes('--fictif-smoke-test')) {
     void (async () => {
       try {
-        try { await loaded; } catch { app.exit(5); return; }
+        try { await loaded; } catch { app.exit(blockedMainFrame ? 7 : 8); return; }
         if (app.getPath('userData') !== profile || app.getPath('sessionData') !== profile) { app.exit(2); return; }
         const ok: unknown = await win.webContents.executeJavaScript(`(async () => {
           const sample = await window.fictif.create();
