@@ -10,6 +10,8 @@ on:
       - 'desktop/test/backup-file.mjs'
       - 'desktop/test/backup-vault-lab.mjs'
       - 'desktop/test/backup-recovery.mjs'
+      - 'desktop/test/backup-settings.mjs'
+      - 'src/store.tsx'
       - 'desktop/test/backup-dpapi-cross.mjs'
       - '.github/workflows/backup-fictive.yml'
       - 'package*.json'
@@ -38,6 +40,14 @@ jobs:
           $process = Start-Process -FilePath $exe -ArgumentList @("`"$script`"") -PassThru
           if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Test DPAPI fictif expiré' }
           if ($process.ExitCode -ne 0) { throw "Test DPAPI fictif échoué ($($process.ExitCode))" }
+      - name: Tester les réglages fictifs dans Chromium isolé
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+          $script = (Resolve-Path 'desktop/backup-prototype/windows/dist/settings-test.cjs').Path
+          $process = Start-Process -FilePath $exe -ArgumentList @("`"$script`"") -PassThru
+          if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Test réglages fictifs expiré' }
+          if ($process.ExitCode -ne 0) { throw "Test réglages fictifs échoué ($($process.ExitCode))" }
       - name: Tester deux profils Windows distincts avec des comptes fictifs
         shell: pwsh
         run: ./desktop/backup-prototype/windows/cross-profile-ci.ps1

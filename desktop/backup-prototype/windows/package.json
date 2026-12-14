@@ -13,6 +13,7 @@
       "dist/**/*",
       "package.json",
       "!dist/dpapi-test.cjs",
+      "!dist/settings-test.cjs",
       "!dist/dpapi-cross-test.cjs"
     ],
     "directories": {

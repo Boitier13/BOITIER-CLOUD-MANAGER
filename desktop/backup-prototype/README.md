@@ -149,3 +149,38 @@ restauration transactionnelle. Les dossiers partiels restent dans le laboratoire
 jusqu'à sa suppression de fin de test ; il n'y a ici aucune logique de suppression
 des dossiers réels. Les réglages sont fictifs et les sessions ne sont pas testées
 auprès des fournisseurs.
+
+## Réglages, favoris et historique fictifs
+
+L'analyse du code actuel montre que `boitier-cloud-manager:v1` contient les
+métadonnées des comptes, les favoris, les transferts, les réglages et un état
+d'explorateur. Les réglages comprennent notamment le thème, l'agrandissement,
+le dossier de téléchargement, le nombre de transferts simultanés et deux
+options. Ce stockage ne contient pas à lui seul les autorisations des coffres.
+L'indicateur de connexion provisoire utilise séparément `sessionStorage` et
+n'est pas sauvegardé par cet essai.
+
+Le laboratoire crée exclusivement un état inventé avec 27 métadonnées de comptes,
+quatre favoris, deux entrées de transferts et les réglages. Il les place dans
+une archive chiffrée de test puis les relit. Il refuse tout autre contenu, une
+clé incorrecte, une archive modifiée et une valeur déjà présente pour la clé
+cible. Le chemin de téléchargement fictif de l'ancien ordinateur est remis à
+vide à la restauration expérimentale : l'application pourra ainsi utiliser le
+répertoire système ; le choix définitif d'un vrai dossier reste à concevoir.
+
+Le test compile aussi en mémoire une copie du chargeur actuel de BOITIER avec
+un faux `localStorage` : il vérifie les références aux comptes et observe que
+les transferts actifs sont marqués interrompus. Il met en évidence une limite
+importante du code actuel : si aucun compte reconnu n'est présent, le chargeur
+revient à l'état initial, réglages inclus. Les favoris associés à un compte
+absent sont écartés, et le chemin courant de l'explorateur est réinitialisé.
+Ce comportement n'est pas modifié par le laboratoire.
+
+Sous Windows CI, un profil Electron temporaire et des partitions Chromium
+séparées hébergent un vrai `localStorage`, jamais celui de l'installation. La
+source et une cible occupée sont préservées, une cible vierge est restaurée,
+puis relue après fermeture et réouverture de sa fenêtre. Les ressources réseau
+sont bloquées et le point d'entrée de test n'est pas dans le portable distribué.
+Cela ne teste pas le redémarrage complet du système, l'ensemble de BOITIER ni
+une restauration réelle ou transactionnelle. Ces données et le format de
+l'archive sont réservés à l'expérience ; aucune connexion cloud n'est vérifiée.
