@@ -44,7 +44,7 @@ void app.whenReady().then(() => {
     void (async () => {
       try {
         await loaded;
-        if (app.getPath('userData') !== profile || app.getPath('sessionData') !== profile) throw new Error('Profil inattendu.');
+        if (app.getPath('userData') !== profile || app.getPath('sessionData') !== profile) { app.exit(2); return; }
         const ok: unknown = await win.webContents.executeJavaScript(`(async () => {
           const sample = await window.fictif.create();
           const good = await window.fictif.verify(sample.key, sample.archive);
@@ -53,8 +53,8 @@ void app.whenReady().then(() => {
           try { await fetch('https://example.invalid/'); } catch { networkBlocked = true; }
           return good.ok === true && good.count === 27 && bad.ok === false && networkBlocked;
         })()`);
-        app.exit(ok === true ? 0 : 1);
-      } catch { app.exit(1); }
+        app.exit(ok === true ? 0 : 3);
+      } catch { app.exit(4); }
     })();
   }
 });

@@ -40,10 +40,12 @@ jobs:
         shell: pwsh
         run: |
           $files = @(Get-ChildItem -Path 'desktop/backup-prototype/windows/release/BOITIER-ESSAI-SAUVEGARDE-FICTIVE-*.exe')
-          if ($files.Count -ne 1) { throw 'Fichier portable final introuvable ou ambigu' }
-          $process = Start-Process -FilePath $files[0].FullName -ArgumentList '--fictif-smoke-test' -PassThru
-          if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Autocontrôle portable expiré' }
-          if ($process.ExitCode -ne 0) { throw "Autocontrôle portable échoué ($($process.ExitCode))" }
+          if ($files.Count -ne 1) { Write-Output "::error::Fichier portable introuvable ou ambigu : $($files.Count)"; exit 1 }
+          try {
+            $process = Start-Process -FilePath $files[0].FullName -ArgumentList '--fictif-smoke-test' -PassThru -ErrorAction Stop
+            if (!$process.WaitForExit(90000)) { $process.Kill(); Write-Output '::error::Autocontrôle portable expiré'; exit 1 }
+            if ($process.ExitCode -ne 0) { Write-Output "::error::Autocontrôle portable : code $($process.ExitCode)"; exit 1 }
+          } catch { Write-Output "::error::Lancement portable : $($_.Exception.Message)"; exit 1 }
       - name: Conserver la démonstration fictive
         uses: actions/upload-artifact@v4
         with:
