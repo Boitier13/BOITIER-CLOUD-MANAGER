@@ -1,0 +1,10 @@
+import { build } from 'esbuild';
+import { copyFile, mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = dirname(fileURLToPath(import.meta.url));
+const out = join(root, 'dist');
+await mkdir(out, { recursive: true });
+await build({ entryPoints: [join(root, 'main.ts')], outfile: join(out, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['electron'] });
+for (const f of ['preload.cjs', 'index.html', 'renderer.js', 'style.css']) await copyFile(join(root, f), join(out, f));
+console.log('Prototype fictif construit (aucun accès aux comptes).');

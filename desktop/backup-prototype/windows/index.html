@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'; img-src 'none'">
+<title>BOITIER — Essai de sauvegarde fictive</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<div class="tag">PROTOTYPE SÉPARÉ · HORS LIGNE</div>
+<h1>Essai de sauvegarde fictive</h1>
+<p>Une démonstration avec 27 comptes inventés : 9 Google, 11 MEGA, 4 Shadow et 3 TeraBox. Aucun service cloud n’est contacté.</p>
+<div class="notice"><strong>Ce n’est pas une sauvegarde de tes comptes.</strong> Ne saisis aucun mot de passe, clé ou jeton réel ici. Cet essai ne lit pas ton BOITIER installé et ne restaure aucun compte.</div>
+<section><h2>1. Créer un essai</h2><p>Une clé et une sauvegarde fictives sont créées uniquement dans cette fenêtre.</p>
+<button id="create" type="button">Créer la sauvegarde fictive</button></section>
+<section><h2>2. Vérifier l’essai</h2>
+<label for="key">Clé fictive</label><input id="key" type="text" autocomplete="off" spellcheck="false" placeholder="La clé fictive apparaîtra ici">
+<label for="archive">Sauvegarde fictive chiffrée</label><textarea id="archive" rows="5" spellcheck="false" placeholder="La sauvegarde fictive apparaîtra ici"></textarea>
+<button id="verify" type="button">Vérifier la sauvegarde fictive</button>
+<p id="result" role="status" aria-live="polite"></p></section>
+<p class="small">Rien n’est envoyé ni enregistré par cette démonstration. À la fermeture, le contenu de cette fenêtre est perdu. Windows peut conserver des données techniques temporaires.</p>
+</main><script src="renderer.js"></script></body></html>

@@ -1,0 +1,36 @@
+{
+  "name": "boitier-sauvegarde-fictive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Essai hors ligne de sauvegarde fictive, séparé de BOITIER",
+  "author": "Boitier13",
+  "main": "dist/main.cjs",
+  "build": {
+    "appId": "com.boitier.essaisauvegardefictive",
+    "productName": "BOITIER Essai Sauvegarde Fictive",
+    "asar": true,
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "BOITIER-ESSAI-SAUVEGARDE-FICTIVE-${version}.${ext}"
+    },
+    "portable": {
+      "requestExecutionLevel": "user"
+    },
+    "electronVersion": "40.10.6",
+    "npmRebuild": false
+  }
+}
