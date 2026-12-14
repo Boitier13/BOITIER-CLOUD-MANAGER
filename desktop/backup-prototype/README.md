@@ -184,3 +184,32 @@ sont bloquées et le point d'entrée de test n'est pas dans le portable distribu
 Cela ne teste pas le redémarrage complet du système, l'ensemble de BOITIER ni
 une restauration réelle ou transactionnelle. Ces données et le format de
 l'archive sont réservés à l'expérience ; aucune connexion cloud n'est vérifiée.
+
+## Essai combiné : coffres et réglages inventés
+
+Le laboratoire associe désormais les quatre types de coffres et l'état local
+fictif dans **une même archive chiffrée**. Il construit 27 correspondances
+entre les identifiants des coffres et ceux de l'interface : ce sont deux types
+d'identifiants différents. Chaque lien est vérifié par fournisseur et par
+identifiant exact, jamais seulement par adresse e-mail. Quatre favoris fictifs,
+un par fournisseur, référencent ces comptes ; les réglages et deux entrées de
+transfert sont aussi présents dans cette archive de laboratoire.
+
+Après déchiffrement, les coffres sont recréés dans un dossier temporaire et
+relus, et les correspondances sont à nouveau vérifiées. Le chemin de
+`téléchargement` inventé de l'ancien poste est remis à vide dans l'état cible.
+Un test appelle en mémoire le chargeur de BOITIER actuel et vérifie que les
+27 comptes et les quatre favoris fictifs y restent associés. Un lien manquant,
+un doublon, un fournisseur incohérent, un favori orphelin, un coffre absent,
+une archive modifiée, une mauvaise clé, une cible occupée ou un échec simulé
+d'écriture bloquent l'essai sans modifier sa source ni publier sa cible.
+
+Le test Windows utilise le vrai DPAPI sur un profil ; le test à deux utilisateurs
+Windows utilise lui aussi maintenant l'archive combinée et contrôle les liens
+après relecture des coffres sous la seconde identité. **Dans cet essai combiné,
+l'état local cible reste simulé en mémoire** : il n'est pas écrit dans le
+`localStorage` Chromium. Le vrai stockage Chromium a été testé séparément pour
+les réglages fictifs. Ni la concurrence, ni une transaction atomique entre
+coffres et Chromium, ni la reprise après coupure, ni le fonctionnement des
+vraies sessions auprès des fournisseurs ne sont démontrés par ce test combiné.
+Ce n'est pas encore un outil de sauvegarde ou de migration réelle.

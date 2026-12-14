@@ -3,7 +3,7 @@ import { app, safeStorage } from 'electron';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runFictionalSystemLab, runStrictFictionalVaultLab } from '../vault-lab.ts';
+import { runFictionalSystemLab, runStrictFictionalVaultLab, runFictionalCombinedLab } from '../vault-lab.ts';
 
 // Profil Electron créé pour cet essai avant app.ready, distinct de BOITIER.
 const profile = mkdtempSync(join(tmpdir(), 'BOITIER-TEST-DPAPI-FICTIF-'));
@@ -23,6 +23,12 @@ void app.whenReady().then(async () => {
       const strict = await runStrictFictionalVaultLab(system, scenario);
       if (!strict.sourceUnchanged || strict.result !== (scenario === 'success' ? 'success' : 'blocked') ||
         (scenario !== 'success' && (!strict.destinationUnchanged || strict.published))) throw new Error('Lecture stricte fictive échouée.');
+    }
+    for (const scenario of ['success', 'missing-link', 'duplicate-link', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'] as const) {
+      const combined = await runFictionalCombinedLab(scenario, system);
+      if (!combined.sourceUnchanged || combined.result !== (scenario === 'success' ? 'success' : 'blocked') ||
+        (scenario === 'success' && combined.matchedFavorites !== 4) ||
+        (scenario !== 'success' && (!combined.destinationUnchanged || combined.restoredState !== null))) throw new Error('Contrôle combiné fictif échoué.');
     }
     if (!result.sourceUnchanged || !result.wrongKeyBlocked || !result.alteredBlocked ||
       result.counts.google !== 9 || result.counts.mega !== 11 || result.counts.shadow !== 4 || result.counts.terabox !== 3) throw new Error('Contrôle fictif incomplet.');
