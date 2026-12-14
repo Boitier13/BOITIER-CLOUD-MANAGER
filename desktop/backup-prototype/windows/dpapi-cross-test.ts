@@ -98,8 +98,24 @@ try {
         if (!await occupiedStore.writeIfEmpty(sentinel)) throw new Error('Sentinelle fictive indisponible.');
         phase = 5;
         let blocked = false;
-        try { await runFictionalCrossProfileLab('target', root, sys, identity, occupiedStore); } catch (error) { blocked = error instanceof Error && error.message === 'Stockage cible fictif occupé.'; }
-        if (!blocked || await occupiedStore.read() !== sentinel || existsSync(join(root, 'coffres-cible-fictifs'))) throw new Error('Cible occupée fictive modifiée.');
+        try { await runFictionalCrossProfileLab('target', root, sys, identity, occupiedStore); }
+        catch (error) {
+          const message = error instanceof Error ? error.message : '';
+          const fsCode = (error as NodeJS.ErrnoException)?.code;
+          blocked = message === 'Stockage cible fictif occupé.';
+          if (!blocked) phase = fsCode === 'EACCES' || fsCode === 'EPERM' ? 10
+            : fsCode === 'ENOENT' ? 11
+            : message === 'Deux identités Windows distinctes sont requises.' ? 12
+            : message === 'La copie brute est lisible sous les deux identités.' ? 13
+            : message === 'Authentification fictive en échec.' ? 14
+            : message === 'Archive combinée non fictive.' ? 15
+            : message === 'Réglages fictifs incomplets.' ? 16 : 17;
+        }
+        if (!blocked) throw new Error('Refus occupé fictif manquant.');
+        phase = 18;
+        if (await occupiedStore.read() !== sentinel) throw new Error('Sentinelle fictive modifiée.');
+        phase = 19;
+        if (existsSync(join(root, 'coffres-cible-fictifs'))) throw new Error('Cible fictive créée.');
         phase = 6;
         await runFictionalCrossProfileLab('target', root, sys, identity, store);
         phase = 7;
