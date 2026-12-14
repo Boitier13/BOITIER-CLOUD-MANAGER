@@ -36,6 +36,14 @@ jobs:
           $process = Start-Process -FilePath $exe -ArgumentList '--fictif-smoke-test' -PassThru
           if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Autocontrôle Windows expiré' }
           if ($process.ExitCode -ne 0) { throw "Autocontrôle Windows échoué ($($process.ExitCode))" }
+      - name: Tester aussi le fichier portable final
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path 'desktop/backup-prototype/windows/release/BOITIER-ESSAI-SAUVEGARDE-FICTIVE-*.exe')
+          if ($files.Count -ne 1) { throw 'Fichier portable final introuvable ou ambigu' }
+          $process = Start-Process -FilePath $files[0].FullName -ArgumentList '--fictif-smoke-test' -PassThru
+          if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Autocontrôle portable expiré' }
+          if ($process.ExitCode -ne 0) { throw "Autocontrôle portable échoué ($($process.ExitCode))" }
       - name: Conserver la démonstration fictive
         uses: actions/upload-artifact@v4
         with:
