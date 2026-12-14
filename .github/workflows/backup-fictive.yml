@@ -7,6 +7,7 @@ on:
       - 'desktop/backup-prototype/**'
       - 'desktop/test/backup-prototype.mjs'
       - 'desktop/test/backup-demo.mjs'
+      - 'desktop/test/backup-file.mjs'
       - '.github/workflows/backup-fictive.yml'
       - 'package*.json'
   workflow_dispatch:

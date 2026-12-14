@@ -1,10 +1,12 @@
 /** Application d'essai indépendante : ne charge aucun module de BOITIER. */
-import { app, BrowserWindow, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { mkdtempSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDemo, verifyDemo } from '../demo.ts';
+import { verifyFictionalFile, writeFictionalFile } from '../files.ts';
 import { localFileKey } from './url-policy.ts';
 
 // Avant app.ready : profil Chromium entièrement distinct, même si BOITIER est ouvert.
@@ -46,6 +48,30 @@ void app.whenReady().then(() => {
     try { return { ok: true, ...verifyDemo(key, archive) }; }
     catch { return { ok: false }; }
   });
+  // Aucun chemin ne vient du renderer : l'utilisateur choisit par dialogue natif.
+  // Interdire tout AppData, pas seulement le profil du prototype.
+  const forbiddenRoots = [app.getPath('appData'), profile];
+  ipcMain.handle('fictif:save-file', async (event, key: unknown, archive: unknown) => {
+    if (!fromWindow(event.sender.id)) throw new Error('Accès refusé.');
+    if (typeof key !== 'string' || typeof archive !== 'string') return { status: 'invalid' };
+    try {
+      verifyDemo(key, archive);
+      const choice = await dialog.showOpenDialog(win, { title: 'Choisir un dossier pour le fichier fictif', properties: ['openDirectory', 'createDirectory'] });
+      if (choice.canceled || choice.filePaths.length !== 1) return { status: 'cancelled' };
+      const saved = await writeFictionalFile(choice.filePaths[0], key, archive, forbiddenRoots);
+      return { status: 'saved', name: saved.name };
+    } catch { return { status: 'error' }; }
+  });
+  ipcMain.handle('fictif:read-file', async (event, key: unknown) => {
+    if (!fromWindow(event.sender.id)) throw new Error('Accès refusé.');
+    if (typeof key !== 'string' || key.length !== 43) return { status: 'invalid' };
+    const choice = await dialog.showOpenDialog(win, { title: 'Choisir un fichier de cet essai fictif', properties: ['openFile'], filters: [{ name: 'Sauvegarde fictive BOITIER', extensions: ['bcmtest'] }] });
+    if (choice.canceled || choice.filePaths.length !== 1) return { status: 'cancelled' };
+    try {
+      const checked = await verifyFictionalFile(choice.filePaths[0], key, forbiddenRoots);
+      return { status: 'verified', count: checked.count };
+    } catch { return { status: 'invalid' }; }
+  });
   const loaded = win.loadFile(join(__dirname, 'index.html'));
   // Autocontrôle Windows déclenché explicitement par la CI, jamais au démarrage normal.
   if (process.argv.includes('--fictif-smoke-test')) {
@@ -62,7 +88,18 @@ void app.whenReady().then(() => {
           return good.ok === true && good.count === 27 && bad.ok === false && networkBlocked;
         })()`).catch(() => { app.exit(6); return null; });
         if (ok === null) return;
-        app.exit(ok === true ? 0 : 3);
+        if (ok !== true) { app.exit(3); return; }
+        const smokeDir = await mkdtemp(join(tmpdir(), 'BOITIER-ESSAI-FICHIER-CI-'));
+        try {
+          const sample = createDemo();
+          const saved = await writeFictionalFile(smokeDir, sample.key, sample.archive, forbiddenRoots);
+          const checked = await verifyFictionalFile(join(smokeDir, saved.name), sample.key, forbiddenRoots);
+          if (checked.count !== 27) { app.exit(10); return; }
+          let rejects = false;
+          try { await verifyFictionalFile(join(smokeDir, saved.name), 'cle-fausse', forbiddenRoots); } catch { rejects = true; }
+          if (!rejects) { app.exit(11); return; }
+        } finally { await rm(smokeDir, { recursive: true, force: true }); }
+        app.exit(0);
       } catch { app.exit(4); }
     })();
   }

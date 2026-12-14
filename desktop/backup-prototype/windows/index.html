@@ -14,5 +14,12 @@
 <label for="archive">Sauvegarde fictive chiffrée</label><textarea id="archive" rows="5" spellcheck="false" placeholder="La sauvegarde fictive apparaîtra ici"></textarea>
 <button id="verify" type="button">Vérifier la sauvegarde fictive</button>
 <p id="result" role="status" aria-live="polite"></p></section>
-<p class="small">Rien n’est envoyé ni enregistré par cette démonstration. À la fermeture, le contenu de cette fenêtre est perdu. Windows peut conserver des données techniques temporaires.</p>
+<section><h2>3. Enregistrer et relire un fichier fictif</h2>
+<p>Choisis un dossier pour créer un fichier de test. Aucun fichier existant ne sera remplacé.</p>
+<button id="save-file" type="button">Enregistrer le fichier fictif…</button>
+<p id="save-result" role="status" aria-live="polite"></p>
+<p>Pour relire le fichier, conserve la clé fictive affichée plus haut. Après fermeture, tu pourras la recopier ici avant de sélectionner le fichier.</p>
+<button id="read-file" type="button">Relire un fichier fictif…</button>
+<p id="read-result" role="status" aria-live="polite"></p></section>
+<p class="small">Le fichier fictif n’est créé qu’après ton choix. Rien n’est envoyé par ce programme ; une synchronisation Windows éventuelle reste indépendante. À la fermeture, le contenu de cette fenêtre disparaît, mais le fichier créé reste dans le dossier choisi. Windows peut conserver des données techniques temporaires.</p>
 </main><script src="renderer.js"></script></body></html>

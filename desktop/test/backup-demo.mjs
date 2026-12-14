@@ -31,7 +31,7 @@ const renderer = await readFile(new URL('renderer.js', root), 'utf8');
 const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'file:///fictif/index.html' });
 dom.window.fictif = { create: async () => createDemo(), verify: async (key, archive) => {
   try { return { ok: true, ...verifyDemo(key, archive) }; } catch { return { ok: false }; }
-} };
+}, saveFile: async () => ({status: 'saved', name: 'fichier-fictif.bcmtest'}), readFile: async () => ({status: 'verified', count: 27}) };
 dom.window.eval(renderer);
 dom.window.document.querySelector('#create').click();
 await new Promise((resolve) => setImmediate(resolve));
@@ -40,6 +40,12 @@ assert.ok(dom.window.document.querySelector('#archive').value);
 dom.window.document.querySelector('#verify').click();
 await new Promise((resolve) => setImmediate(resolve));
 assert.match(dom.window.document.querySelector('#result').textContent, /27 comptes fictifs vérifiés/);
+dom.window.document.querySelector('#save-file').click();
+await new Promise((resolve) => setImmediate(resolve));
+assert.match(dom.window.document.querySelector('#save-result').textContent, /Fichier fictif enregistré/);
+dom.window.document.querySelector('#read-file').click();
+await new Promise((resolve) => setImmediate(resolve));
+assert.match(dom.window.document.querySelector('#read-result').textContent, /27 comptes fictifs relus/);
 dom.window.document.querySelector('#key').value = createRecoveryKey();
 dom.window.document.querySelector('#verify').click();
 await new Promise((resolve) => setImmediate(resolve));
@@ -57,7 +63,8 @@ let openHandler;
 let navigateHandler;
 let loaded;
 const electron = {
-  app: { setName() {}, setPath: (name, path) => paths.push([name, path]), disableHardwareAcceleration() {}, whenReady: async () => {}, on() {}, quit() {} },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+  app: { getPath: () => '/FAUX-APPDATA', setName() {}, setPath: (name, path) => paths.push([name, path]), disableHardwareAcceleration() {}, whenReady: async () => {}, on() {}, quit() {} },
   session: { defaultSession: { webRequest: { onBeforeRequest: (f) => { beforeRequest = f; } }, setPermissionRequestHandler: (f) => { permission = f; } } },
   ipcMain: { handle: (name, f) => handlers.set(name, f) },
   BrowserWindow: class {
@@ -96,6 +103,10 @@ assert.throws(() => handlers.get('fictif:create')({ sender: { id: 8 } }));
 const viaIpc = handlers.get('fictif:create')({ sender: { id: 7 } });
 assert.equal(handlers.get('fictif:verify')({ sender: { id: 7 } }, viaIpc.key, viaIpc.archive).count, 27);
 assert.throws(() => handlers.get('fictif:verify')({ sender: { id: 8 } }, viaIpc.key, viaIpc.archive));
+await assert.rejects(handlers.get('fictif:save-file')({ sender: { id: 8 } }, viaIpc.key, viaIpc.archive));
+assert.equal((await handlers.get('fictif:save-file')({ sender: { id: 7 } }, viaIpc.key, viaIpc.archive)).status, 'cancelled');
+assert.equal((await handlers.get('fictif:read-file')({ sender: { id: 7 } }, viaIpc.key)).status, 'cancelled');
+await assert.rejects(handlers.get('fictif:read-file')({ sender: { id: 8 } }, viaIpc.key));
 const config = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
 assert.equal(config.build.appId, 'com.boitier.essaisauvegardefictive');
 assert.equal(config.build.win.target[0].target, 'portable');
