@@ -28,6 +28,14 @@ jobs:
         run: npm ci
       - name: Vérifier l'essai fictif et l'isolation simulée
         run: npm run backup:test
+      - name: Tester le vrai chiffrement Windows avec des comptes fictifs
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+          $script = (Resolve-Path 'desktop/backup-prototype/windows/dist/dpapi-test.cjs').Path
+          $process = Start-Process -FilePath $exe -ArgumentList @("`"$script`"") -PassThru
+          if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Test DPAPI fictif expiré' }
+          if ($process.ExitCode -ne 0) { throw "Test DPAPI fictif échoué ($($process.ExitCode))" }
       - name: Construire la démonstration portable indépendante
         run: npx electron-builder --projectDir desktop/backup-prototype/windows --win portable --x64 --publish never
       - name: Tester Electron réellement sur Windows

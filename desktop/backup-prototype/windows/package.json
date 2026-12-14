@@ -11,7 +11,8 @@
     "asar": true,
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "!dist/dpapi-test.cjs"
     ],
     "directories": {
       "output": "release"

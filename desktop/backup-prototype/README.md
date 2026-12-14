@@ -64,3 +64,21 @@ Ce laboratoire n'est pas raccordé à la fenêtre de démonstration. Il ne véri
 ni les sessions chez les fournisseurs, ni DPAPI, ni toutes les options réelles,
 ni une restauration atomique sur les vrais coffres. Il n'accepte aucun chemin
 ou contenu utilisateur et ne constitue pas une sauvegarde utilisable en pratique.
+
+## Essai DPAPI Windows réel (CI)
+
+Le point d'entrée `windows/dpapi-test.ts` ne s'exécute que sous Windows lorsque
+`safeStorage.isEncryptionAvailable()` est vrai. Il crée un profil Electron de
+laboratoire dans le répertoire temporaire et fournit `safeStorage.encryptString`
+et `safeStorage.decryptString` au laboratoire pour protéger les quatre coffres
+fictifs sources et cibles. Une archive fictive chiffrée séparément est écrite et
+relue dans un dossier temporaire ; les erreurs de clé et de modification sont
+refusées avant écriture des coffres cibles. Les sources et leurs copies fictives
+sont comparées avant/après. Aucun chemin ni aucune donnée réels ne sont acceptés.
+
+Le test utilise un seul utilisateur Windows, deux dossiers fictifs distincts et
+un compte CI isolé : ce n'est pas un test de changement de profil Windows, de
+réinstallation ni de validité des sessions chez les fournisseurs. `npm run
+backup:test` compile cet exécutable de test ; le workflow GitHub Windows l'exécute
+avec Electron. Le fichier de test n'est pas inclus dans la démonstration portable
+utilisateur. Les tests Node locaux emploient toujours un chiffrement simulé.

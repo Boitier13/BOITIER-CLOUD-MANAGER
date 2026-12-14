@@ -1,13 +1,13 @@
 /**
  * Laboratoire HORS LIGNE : uniquement des données et profils synthétiques.
  * Aucun chemin ni aucune donnée extérieure ne sont acceptés par l'API publique.
- * La protection système est simulée ; ce module n'est pas une restauration réelle.
+ * La protection est fournie par le test ; ce module ne restaure aucune donnée réelle.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Vault, type VaultData } from '../google/vault.ts';
+import { Vault, type Protect, type Unprotect, type VaultData } from '../google/vault.ts';
 import { MegaVault, type MegaStoredAccount } from '../mega/store.ts';
 import { ShadowVault, type ShadowStoredAccount } from '../shadow/vault.ts';
 import { TeraBoxVault, type TeraBoxStoredAccount } from '../terabox/vault.ts';
@@ -55,8 +55,8 @@ function fakeSystem() {
   };
 }
 
-type FakeSystem = ReturnType<typeof fakeSystem>;
-function vaults(dir: string, system: FakeSystem) {
+type LocalProtector = { protect: Protect; unprotect: Unprotect };
+function vaults(dir: string, system: LocalProtector) {
   return {
     google: new Vault(dir, system.protect, system.unprotect),
     mega: new MegaVault(dir, system.protect, system.unprotect),
@@ -64,14 +64,14 @@ function vaults(dir: string, system: FakeSystem) {
     terabox: new TeraBoxVault(dir, system.protect, system.unprotect),
   };
 }
-async function writeVaults(dir: string, system: FakeSystem, data: FakeData): Promise<void> {
+async function writeVaults(dir: string, system: LocalProtector, data: FakeData): Promise<void> {
   const v = vaults(dir, system);
   await v.google.update((draft) => { draft.client = data.google.client; draft.accounts = data.google.accounts; });
   await v.mega.write(data.mega);
   await v.shadow.change(() => data.shadow);
   await v.terabox.change(() => data.terabox);
 }
-async function readVaults(dir: string, system: FakeSystem): Promise<FakeData> {
+async function readVaults(dir: string, system: LocalProtector): Promise<FakeData> {
   const v = vaults(dir, system);
   return { google: await v.google.read(), mega: await v.mega.read(), shadow: await v.shadow.accounts(), terabox: await v.terabox.accounts() };
 }
@@ -168,6 +168,53 @@ export async function runFictionalVaultLab(scenario: Scenario = 'success'): Prom
   } finally {
     a.clear(); b.clear();
     // Uniquement le répertoire créé par mkdtemp dans cet appel ; jamais des données utilisateur.
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Variante pour un système réel fourni par un test Electron isolé.
+ * Seules les données générées ici peuvent entrer ; aucun chemin utilisateur.
+ * Les deux dossiers sont ouverts sous LE MÊME utilisateur Windows : ce test
+ * ne démontre pas la portabilité de DPAPI vers un autre profil Windows.
+ */
+export async function runFictionalSystemLab(system: LocalProtector): Promise<{ counts: typeof counts; sourceUnchanged: boolean; wrongKeyBlocked: boolean; alteredBlocked: boolean }> {
+  const root = await mkdtemp(join(tmpdir(), 'boitier-labo-systeme-fictif-'));
+  const source = join(root, 'source');
+  const target = join(root, 'cible');
+  try {
+    await mkdir(source); await mkdir(target);
+    const expected = fixture();
+    await writeVaults(source, system, expected);
+    const sourceBefore = await inventory(source);
+    const encrypted = await Promise.all(filenames.map((name) => readFile(join(source, name))));
+    if (encrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre fictif non protégé.');
+    const data = await readVaults(source, system);
+    if (!equal(data, expected)) throw new Error('Source fictive incomplète ou illisible.');
+    const key = createRecoveryKey();
+    const archive = sealTestSnapshot(snapshot(data), key);
+    if (archive.includes(Buffer.from('fictif'))) throw new Error('Archive fictive non protégée.');
+    const archivePath = join(root, 'archive-fictive.bin');
+    await writeFile(archivePath, archive, { flag: 'wx', mode: 0o600 });
+    const rereadArchive = await readFile(archivePath);
+    let wrongKeyBlocked = false;
+    try { openTestSnapshot(rereadArchive, createRecoveryKey()); } catch { wrongKeyBlocked = true; }
+    const changed = Buffer.from(rereadArchive);
+    changed[changed.length - 1] ^= 1;
+    let alteredBlocked = false;
+    try { openTestSnapshot(changed, key); } catch { alteredBlocked = true; }
+    if (!wrongKeyBlocked || !alteredBlocked || (await readdir(target)).length !== 0) throw new Error('Contrôle de sécurité fictif échoué.');
+    const recovered = decodeFakeSnapshot(openTestSnapshot(rereadArchive, key));
+    await writeVaults(target, system, recovered);
+    const result = await readVaults(target, system);
+    if (!equal(result, expected)) throw new Error('Cible fictive incomplète ou illisible.');
+    const targetEncrypted = await Promise.all(filenames.map((name) => readFile(join(target, name))));
+    if (targetEncrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Cible fictive non protégée.');
+    const sourceUnchanged = equal(sourceBefore, await inventory(source));
+    if (!sourceUnchanged) throw new Error('Source fictive modifiée.');
+    return { counts, sourceUnchanged, wrongKeyBlocked, alteredBlocked };
+  } finally {
+    // Uniquement ce répertoire créé par mkdtemp ; jamais des fichiers utilisateur.
     await rm(root, { recursive: true, force: true });
   }
 }
