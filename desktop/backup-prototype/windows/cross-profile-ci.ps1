@@ -64,6 +64,14 @@ try {
   if (!$second.WaitForExit(90000)) { $second.Kill(); throw 'Test du second profil expiré.' }
   if ($second.ExitCode -ne 0) { throw "Test du second profil échoué ($($second.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-target.ok'))) { throw 'Vérification cible inachevée.' }
+  $phase = 'reprise après échec fictif des réglages'
+  try {
+    $env:TEMP = $root; $env:TMP = $root
+    $resume = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'resume-target', "`"$root`"") -Credential $credential -LoadUserProfile -PassThru
+  } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
+  if (!$resume.WaitForExit(90000)) { $resume.Kill(); throw 'Reprise fictive expirée.' }
+  if ($resume.ExitCode -ne 0) { throw "Reprise fictive échouée ($($resume.ExitCode))." }
+  if (!(Test-Path -LiteralPath (Join-Path $root 'verification-resume-target.ok'))) { throw 'Reprise fictive inachevée.' }
   $phase = 'relecture après redémarrage du second profil'
   try {
     $env:TEMP = $root; $env:TMP = $root
@@ -77,12 +85,13 @@ try {
   if (!$check.WaitForExit(60000)) { $check.Kill(); throw 'Vérification de la source expirée.' }
   if ($check.ExitCode -ne 0) { throw "Vérification de la source échouée ($($check.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-verify-source.ok'))) { throw 'Relecture source inachevée.' }
-  Write-Output 'Deux identités Windows : coffres DPAPI et stockage Chromium fictifs relus ; source inchangée.'
+  Write-Output 'Deux identités Windows : reprise fictive après échec des réglages, relecture et source inchangée.'
 } catch {
   # Message contrôlé : ne pas publier de valeur de compte, clé ou mot de passe.
   Write-Output "::error::Échec de l’étape : $phase"
   if ($null -ne $first -and $first.HasExited -and $phase -eq 'test du profil Windows source') { Write-Output "::error::Code source : $($first.ExitCode)" }
   if ($null -ne $second -and $second.HasExited -and $phase -eq 'test du second profil Windows') { Write-Output "::error::Code cible : $($second.ExitCode)" }
+  if ($null -ne $resume -and $resume.HasExited -and $phase -eq 'reprise après échec fictif des réglages') { Write-Output "::error::Code reprise : $($resume.ExitCode)" }
   if ($null -ne $targetCheck -and $targetCheck.HasExited -and $phase -eq 'relecture après redémarrage du second profil') { Write-Output "::error::Code relecture cible : $($targetCheck.ExitCode)" }
   if ($null -ne $check -and $check.HasExited -and $phase -eq 'vérification finale du profil Windows source') { Write-Output "::error::Code vérification source : $($check.ExitCode)" }
   throw 'Échec du test fictif entre deux profils Windows.'

@@ -3,7 +3,7 @@
  * Aucun chemin ni aucune donnée extérieure ne sont acceptés par l'API publique.
  * La protection est fournie par le test ; ce module ne restaure aucune donnée réelle.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -290,6 +290,8 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   if (state.favorites.length !== 4 || state.accounts.length !== 27) throw new Error('Réglages fictifs incomplets.');
   if (await storage.read() !== null) throw new Error('Stockage cible fictif occupé.');
   await mkdir(target); // Cible nouvelle obligatoire : jamais d'écrasement.
+  const owner = JSON.stringify({ version: 1, archiveDigest: createHash('sha256').update(archive).digest('hex') });
+  await writeFile(join(target, 'propriete-reprise-fictive.json'), owner, { flag: 'wx', mode: 0o600 });
   await writeVaults(target, system, data);
   const targetData = await readExactFictionalVaultFiles(target, system);
   validateFictionalLinks(targetData, state);
@@ -302,6 +304,62 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   if (!equal(sourceBefore, await inventory(source))) throw new Error('Source fictive modifiée.');
 }
 
+/** Vérification conservatrice : jamais de suppression ni réparation des coffres. */
+async function verifiedRecoveryTarget(root: string, system: LocalProtector, archive: Buffer): Promise<FakeData> {
+  const target = join(root, 'coffres-cible-fictifs');
+  const dir = await lstat(target);
+  if (!dir.isDirectory() || dir.isSymbolicLink()) throw new Error('Cible fictive non régulière.');
+  const names = await readdir(target);
+  const ownerName = 'propriete-reprise-fictive.json';
+  const allowed = [...filenames, ...filenames.slice(0, 3).map(name => `${name}.bak`), ownerName];
+  if (names.some(name => !allowed.includes(name)) || !names.includes(ownerName)) throw new Error('Cible fictive étrangère ou incomplète.');
+  const markerPath = join(target, ownerName), info = await lstat(markerPath);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 1024) throw new Error('Marqueur fictif invalide.');
+  const expected = JSON.stringify({ version: 1, archiveDigest: createHash('sha256').update(archive).digest('hex') });
+  if (await readFile(markerPath, 'utf8') !== expected) throw new Error('Marqueur fictif différent.');
+  for (const name of filenames.slice(0, 3)) {
+    const backup = `${name}.bak`;
+    if (names.includes(backup)) {
+      const backupInfo = await lstat(join(target, backup)), mainInfo = await lstat(join(target, name));
+      if (!mainInfo.isFile() || mainInfo.isSymbolicLink() || !backupInfo.isFile() || backupInfo.isSymbolicLink() || backupInfo.size !== mainInfo.size || !(await readFile(join(target, backup))).equals(await readFile(join(target, name)))) throw new Error('Copie fictive incohérente.');
+    }
+  }
+  return readExactFictionalVaultFiles(target, system);
+}
+
+/**
+ * Reprise limitée au seul laboratoire éphémère : cible appartenant à cette
+ * archive et quatre coffres complets. Aucun remplacement ni suppression.
+ */
+export async function resumeFictionalCrossProfileLab(directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage): Promise<'restored' | 'already-complete'> {
+  const root = await crossProfileRoot(directory);
+  const metadataPath = join(root, 'cle-et-identite-fictives.json'), archivePath = join(root, 'archive-fictive.bin');
+  const metaInfo = await lstat(metadataPath), archiveInfo = await lstat(archivePath);
+  if (!metaInfo.isFile() || metaInfo.isSymbolicLink() || metaInfo.size > 1024 || !archiveInfo.isFile() || archiveInfo.isSymbolicLink() || archiveInfo.size > 2 * 1024 * 1024 + 128) throw new Error('Fichiers fictifs invalides.');
+  const metadata: unknown = JSON.parse(await readFile(metadataPath, 'utf8'));
+  if (!metadata || typeof metadata !== 'object') throw new Error('Métadonnées fictives invalides.');
+  const values = metadata as { identity?: unknown; recoveryKey?: unknown };
+  if (typeof values.identity !== 'string' || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(values.identity) || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || values.identity === identity || typeof values.recoveryKey !== 'string') throw new Error('Identités fictives invalides.');
+  const sourceBefore = await inventory(join(root, 'coffres-source-fictifs'));
+  const archive = await readFile(archivePath);
+  const recovered = decodeCombinedSnapshot(openTestSnapshot(archive, values.recoveryKey));
+  const data = await verifiedRecoveryTarget(root, system, archive);
+  if (!isDeepStrictEqual(data, recovered.data)) throw new Error('Coffres fictifs différents de l’archive.');
+  const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
+  validateFictionalLinks(data, state);
+  const expected = JSON.stringify(state);
+  const existing = await storage.read();
+  let result: 'restored' | 'already-complete';
+  if (existing === null) {
+    if (!await storage.writeIfEmpty(expected)) throw new Error('Reprise fictive non écrite.');
+    result = 'restored';
+  } else if (existing === expected) result = 'already-complete';
+  else throw new Error('Stockage cible fictif occupé.');
+  if (await storage.read() !== expected) throw new Error('Relecture fictive échouée.');
+  if (!equal(sourceBefore, await inventory(join(root, 'coffres-source-fictifs')))) throw new Error('Source fictive modifiée.');
+  return result;
+}
+
 /** Relecture dans un nouveau processus, uniquement du répertoire CI fictif. */
 export async function verifyFictionalCrossProfileTarget(directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage): Promise<void> {
   const root = await crossProfileRoot(directory);
@@ -312,7 +370,8 @@ export async function verifyFictionalCrossProfileTarget(directory: string, syste
   if (!metadata || typeof metadata !== 'object') throw new Error('Métadonnées fictives invalides.');
   const sourceIdentity = (metadata as { identity?: unknown }).identity;
   if (typeof sourceIdentity !== 'string' || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(sourceIdentity) || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || sourceIdentity === identity) throw new Error('Deux identités Windows distinctes sont requises.');
-  const data = await readExactFictionalVaultFiles(join(root, 'coffres-cible-fictifs'), system);
+  const archive = await readFile(join(root, 'archive-fictive.bin'));
+  const data = await verifiedRecoveryTarget(root, system, archive);
   const expected = linkedFictionalState(data);
   expected.settings.downloadFolder = '';
   const raw = await storage.read();

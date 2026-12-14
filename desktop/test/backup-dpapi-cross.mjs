@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runFictionalCrossProfileLab, fictionalCombinedSourceState, verifyFictionalCrossProfileTarget } from '../backup-prototype/vault-lab.ts';
+import { runFictionalCrossProfileLab, fictionalCombinedSourceState, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
+import { createRecoveryKey } from '../backup-prototype/memory.ts';
 
 function system() {
   const key = randomBytes(32);
@@ -73,6 +74,49 @@ try {
   // Une panne après écriture des coffres laisse une cible partielle, jamais annoncée réussie.
   assert.ok((await stat(join(failedRoot, 'coffres-cible-fictifs'))).isDirectory());
   await assert.rejects(runFictionalCrossProfileLab('target', failedRoot, b, sidB, storage()));
+  const capture = async dir => Promise.all((await readdir(dir)).sort().map(async name => [name, (await readFile(join(dir, name))).toString('base64')]));
+  const failedTarget = join(failedRoot, 'coffres-cible-fictifs');
+  const snapshotBefore = await capture(failedTarget), sourceBefore = await capture(join(failedRoot, 'coffres-source-fictifs'));
+  const retryStore = storage();
+  assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore), 'restored');
+  assert.equal(JSON.parse(await retryStore.read()).favorites.length, 4);
+  assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore), 'already-complete');
+  assert.deepEqual(await capture(failedTarget), snapshotBefore);
+  assert.deepEqual(await capture(join(failedRoot, 'coffres-source-fictifs')), sourceBefore);
+  await verifyFictionalCrossProfileTarget(failedRoot, b, sidB, retryStore);
+  // L'écriture a pu réussir alors que son acquittement a échoué : aucune réécriture.
+  const ackRoot = await createRoot(), ackStore = storage();
+  await runFictionalCrossProfileLab('source', ackRoot, a, sidA, storage(fictionalCombinedSourceState()));
+  const ackLost = { read: ackStore.read, writeIfEmpty: async value => { await ackStore.writeIfEmpty(value); throw new Error('acquittement-fictif-perdu'); } };
+  await assert.rejects(runFictionalCrossProfileLab('target', ackRoot, b, sidB, ackLost), /acquittement-fictif-perdu/);
+  const beforeAckResume = await capture(join(ackRoot, 'coffres-cible-fictifs'));
+  assert.equal(await resumeFictionalCrossProfileLab(ackRoot, b, sidB, ackStore), 'already-complete');
+  assert.deepEqual(await capture(join(ackRoot, 'coffres-cible-fictifs')), beforeAckResume);
+  for (const scenario of ['marqueur-absent', 'marqueur-modifie', 'coffre-manquant', 'coffre-altere', 'copie-alteree', 'fichier-temporaire', 'fichier-inattendu', 'archive-alteree', 'mauvaise-cle', 'identite-source', 'systeme-invalide', 'stockage-occupe']) {
+    const scenarioRoot = await createRoot();
+    await runFictionalCrossProfileLab('source', scenarioRoot, a, sidA, storage(fictionalCombinedSourceState()));
+    await assert.rejects(runFictionalCrossProfileLab('target', scenarioRoot, b, sidB, rejectedStore));
+    const dir = join(scenarioRoot, 'coffres-cible-fictifs');
+    const marker = join(dir, 'propriete-reprise-fictive.json');
+    if (scenario === 'marqueur-absent') await rm(marker);
+    if (scenario === 'marqueur-modifie') await writeFile(marker, 'marqueur-invalide-fictif');
+    if (scenario === 'coffre-manquant') await rm(join(dir, 'terabox-accounts.enc'));
+    if (scenario === 'coffre-altere') await writeFile(join(dir, 'terabox-accounts.enc'), 'coffre-invalide-fictif');
+    if (scenario === 'copie-alteree') await writeFile(join(dir, 'google-accounts.enc.bak'), 'copie-invalide-fictive');
+    if (scenario === 'fichier-temporaire') await writeFile(join(dir, 'mega-sessions.enc.tmp'), 'incomplet-fictif', { flag: 'wx' });
+    if (scenario === 'mauvaise-cle') { const file = join(scenarioRoot, 'cle-et-identite-fictives.json'), meta = JSON.parse(await readFile(file, 'utf8')); meta.recoveryKey = createRecoveryKey(); await writeFile(file, JSON.stringify(meta)); }
+    if (scenario === 'fichier-inattendu') await writeFile(join(dir, 'sentinelle-fictive.txt'), 'intact', { flag: 'wx' });
+    if (scenario === 'archive-alteree') { const file = join(scenarioRoot, 'archive-fictive.bin'), bytes = await readFile(file); bytes[bytes.length - 1] ^= 1; await writeFile(file, bytes); }
+    const beforeTarget = await capture(dir), beforeSource = await capture(join(scenarioRoot, 'coffres-source-fictifs'));
+    const existing = scenario === 'stockage-occupe' ? storage('sentinelle-fictive') : storage();
+    await assert.rejects(resumeFictionalCrossProfileLab(scenarioRoot, scenario === 'systeme-invalide' ? a : b, scenario === 'identite-source' ? sidA : sidB, existing), undefined, scenario);
+    assert.deepEqual(await capture(dir), beforeTarget, scenario);
+    assert.deepEqual(await capture(join(scenarioRoot, 'coffres-source-fictifs')), beforeSource, scenario);
+    assert.equal(await existing.read(), scenario === 'stockage-occupe' ? 'sentinelle-fictive' : null, scenario);
+  }
+  await assert.rejects(resumeFictionalCrossProfileLab(occupied, b, sidB, storage()));
+  assert.equal(await readFile(join(occupied, 'coffres-cible-fictifs', 'original-fictif.txt'), 'utf8'), 'intact');
+  console.log('✔ Reprise limitée : échec d’écriture, acquittement perdu, répétition et refus sans suppression');
   await assert.rejects(runFictionalCrossProfileLab('source', fakePublic, a, sidA, storage(fictionalCombinedSourceState())));
   console.log('✔ Deux identités et stockages simulés : coffres et réglages combinés, cibles occupées préservées');
 } finally {

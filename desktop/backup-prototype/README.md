@@ -229,9 +229,25 @@ source vérifie que le stockage source est inchangé. Les fichiers de coffre sou
 sont comparés avant/après. Réseau et accès aux vrais profils sont interdits.
 
 **La restauration n'est pas transactionnelle.** Le laboratoire écrit d'abord
-les coffres puis le stockage : si cette dernière écriture échoue, des coffres
-fictifs peuvent rester dans la cible de test ; ils ne sont pas supprimés ni
-annoncés comme succès, et une nouvelle tentative ne les écrase pas. Il ne teste
-ni l'application BOITIER complète, ni une panne de courant, ni la concurrence,
-ni des comptes ou sessions réels. Les clés de l'essai sont fictives et ne
-constituent pas une solution de conservation de clé pour l'utilisateur.
+les coffres puis le stockage. Il simule un refus d'écriture des réglages, termine
+le processus cible, puis tente une reprise depuis un nouveau processus de la même
+identité Windows. Il ne reprend que si les quatre coffres sont complets et
+lisibles, que le marqueur fictif correspond à l'archive authentifiée et que les
+liens de comptes concordent. Il ne modifie ni ne supprime les coffres existants.
+Si le stockage est vide, il y écrit l'état fictif ; s'il contient déjà l'état
+attendu, il ne le réécrit pas. Tout autre contenu est conservé et bloque la
+reprise. La source et les coffres cibles sont comparés avant/après.
+
+Les tests simulés couvrent aussi un acquittement perdu après écriture, un marqueur
+absent ou altéré, des coffres incomplets ou abîmés, une copie altérée, un fichier
+temporaire ou inattendu, une archive modifiée, une mauvaise clé, une mauvaise
+identité et une cible occupée. Dans ces cas incertains, le laboratoire s'arrête
+sans supprimer ni écraser. Un marqueur créé pour cet essai fermé n'est pas une
+preuve de propriété ou une garantie de sécurité applicable aux données réelles.
+
+Ce scénario ne couvre pas toutes les interruptions : par exemple un crash avant
+la création complète du marqueur ou pendant l'écriture d'un coffre reste bloqué
+pour examen, sans réparation automatique. Il ne teste ni l'application BOITIER
+complète, ni une panne de courant, ni la concurrence, ni des comptes ou sessions
+réels. Les clés de l'essai sont fictives et ne constituent pas une solution de
+conservation de clé pour l'utilisateur.
