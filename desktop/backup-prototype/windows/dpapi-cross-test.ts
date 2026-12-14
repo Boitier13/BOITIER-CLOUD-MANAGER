@@ -38,6 +38,7 @@ try {
   app.disableHardwareAcceleration();
   void app.whenReady().then(async () => {
     const windows: BrowserWindow[] = [];
+    let phase = 1;
     try {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('DPAPI indisponible.');
       const allowed = localFileKey(pathToFileURL(page).href, true);
@@ -68,6 +69,7 @@ try {
       };
       const ses = session.defaultSession;
       configure(ses);
+      phase = 2;
       let window = await createWindow(ses);
       let store = adapter(window, ses);
       if (stage === 'verify-target') {
@@ -86,16 +88,21 @@ try {
       } else {
         if (await store.read() !== null) throw new Error('Stockage cible fictif non vierge.');
         // Une partition séparée représente une cible déjà occupée : elle reste inchangée.
+        phase = 3;
         const occupiedSession = session.fromPartition('persist:occupee-fictive');
         configure(occupiedSession);
         const occupied = await createWindow(occupiedSession);
         const occupiedStore = adapter(occupied, occupiedSession);
         const sentinel = 'sentinelle-fictive';
+        phase = 4;
         if (!await occupiedStore.writeIfEmpty(sentinel)) throw new Error('Sentinelle fictive indisponible.');
+        phase = 5;
         let blocked = false;
         try { await runFictionalCrossProfileLab('target', root, sys, identity, occupiedStore); } catch (error) { blocked = error instanceof Error && error.message === 'Stockage cible fictif occupé.'; }
         if (!blocked || await occupiedStore.read() !== sentinel || existsSync(join(root, 'coffres-cible-fictifs'))) throw new Error('Cible occupée fictive modifiée.');
+        phase = 6;
         await runFictionalCrossProfileLab('target', root, sys, identity, store);
+        phase = 7;
         const restored = await store.read();
         if (!restored) throw new Error('Stockage cible fictif vide.');
         const data = JSON.parse(restored) as { accounts: unknown[]; favorites: unknown[]; settings: { downloadFolder: string; theme: string } };
@@ -103,9 +110,11 @@ try {
         const names = ['google-accounts.enc', 'mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc'];
         const digest = () => names.map(name => createHash('sha256').update(readFileSync(join(root, 'coffres-cible-fictifs', name))).digest('hex')).join(',');
         const before = digest();
+        phase = 8;
         let repeatedBlocked = false;
         try { await runFictionalCrossProfileLab('target', root, sys, identity, store); } catch (error) { repeatedBlocked = error instanceof Error && error.message === 'Stockage cible fictif occupé.'; }
         if (!repeatedBlocked || await store.read() !== restored || digest() !== before) throw new Error('Répétition fictive non protégée.');
+        phase = 9;
         window.destroy();
         window = await createWindow(ses);
         store = adapter(window, ses);
@@ -125,7 +134,7 @@ try {
         : message === 'Source fictive modifiée.' ? 14
         : message === 'Stockage source fictif modifié.' ? 15
         : message === 'Relecture cible fictive échouée.' ? 16
-        : stage === 'source' ? 4 : stage === 'target' ? 5 : 6;
+        : stage === 'source' ? 4 : stage === 'target' ? 40 + phase : 6;
       app.exit(code);
     }
   });
