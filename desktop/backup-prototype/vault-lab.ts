@@ -1,0 +1,173 @@
+/**
+ * Laboratoire HORS LIGNE : uniquement des données et profils synthétiques.
+ * Aucun chemin ni aucune donnée extérieure ne sont acceptés par l'API publique.
+ * La protection système est simulée ; ce module n'est pas une restauration réelle.
+ */
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Vault, type VaultData } from '../google/vault.ts';
+import { MegaVault, type MegaStoredAccount } from '../mega/store.ts';
+import { ShadowVault, type ShadowStoredAccount } from '../shadow/vault.ts';
+import { TeraBoxVault, type TeraBoxStoredAccount } from '../terabox/vault.ts';
+import { createRecoveryKey, openTestSnapshot, sealTestSnapshot, type TestSnapshot } from './memory.ts';
+
+type FakeData = { google: VaultData; mega: MegaStoredAccount[]; shadow: ShadowStoredAccount[]; terabox: TeraBoxStoredAccount[] };
+type Scenario = 'success' | 'wrong-key' | 'altered' | 'missing-terabox' | 'corrupt-google' | 'destination-occupied';
+export type LabResult = { result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUntouched: boolean; distinctSystemKeys: boolean; counts: { google: number; mega: number; shadow: number; terabox: number } };
+const counts = { google: 9, mega: 11, shadow: 4, terabox: 3 };
+const time = '2024-01-01T00:00:00.000Z';
+const filenames = ['google-accounts.enc', 'mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc'];
+
+/** Valeurs artificielles impossibles à confondre avec les comptes de l'utilisateur. */
+function fixture(): FakeData {
+  return {
+    google: { version: 1, client: { clientId: 'fictif-client.invalid', clientSecret: 'fictif-secret-client' }, accounts: Array.from({ length: counts.google }, (_, i) => ({
+      id: `google-fictif-${i}`, name: `Google fictif ${i}`, email: `google-fictif-${i}@example.invalid`, usedBytes: 100 + i, quotaBytes: 1000,
+      status: 'connected' as const, createdAt: time, authorizedAt: time,
+      tokens: { accessToken: `fictif-acces-${i}`, expiresAt: 1800000000000, refreshToken: `fictif-refresh-${i}` },
+    })) },
+    mega: Array.from({ length: counts.mega }, (_, i) => ({ id: `mega-fictif-${i}`, email: `mega-fictif-${i}@example.invalid`, name: `MEGA fictif ${i}`, session: { key: `fictif-cle-${i}`, sid: `fictif-sid-${i}`, name: `MEGA fictif ${i}`, user: `mega-fictif-${i}` }, addedAt: time, usedBytes: 200 + i, quotaBytes: 2000 })),
+    shadow: Array.from({ length: counts.shadow }, (_, i) => ({ id: `shadow-fictif-${i}`, name: `Shadow fictif ${i}`, username: `utilisateur-fictif-${i}`, url: `https://drive.shadow.tech/remote.php/dav/files/fictif-${i}/`, token: `fictif-jeton-${i}`, usedBytes: 300 + i, quotaBytes: 3000 })),
+    terabox: Array.from({ length: counts.terabox }, (_, i) => ({ id: `terabox-${10000 + i}`, name: `TeraBox fictif ${i}`, session: `fictif-session-${i}`, usedBytes: 400 + i, quotaBytes: 4000 })),
+  };
+}
+
+/** Deux clés de machines fictives, ce n'est PAS l'API Windows DPAPI. */
+function fakeSystem() {
+  const systemKey = randomBytes(32);
+  return {
+    protect(plain: string): Buffer {
+      const nonce = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', systemKey, nonce);
+      return Buffer.concat([nonce, cipher.update(plain, 'utf8'), cipher.final(), cipher.getAuthTag()]);
+    },
+    unprotect(input: Buffer): string | null {
+      try {
+        if (input.length < 28) return null;
+        const decipher = createDecipheriv('aes-256-gcm', systemKey, input.subarray(0, 12));
+        decipher.setAuthTag(input.subarray(input.length - 16));
+        return Buffer.concat([decipher.update(input.subarray(12, input.length - 16)), decipher.final()]).toString('utf8');
+      } catch { return null; }
+    },
+    clear(): void { systemKey.fill(0); },
+  };
+}
+
+type FakeSystem = ReturnType<typeof fakeSystem>;
+function vaults(dir: string, system: FakeSystem) {
+  return {
+    google: new Vault(dir, system.protect, system.unprotect),
+    mega: new MegaVault(dir, system.protect, system.unprotect),
+    shadow: new ShadowVault(dir, system.protect, system.unprotect),
+    terabox: new TeraBoxVault(dir, system.protect, system.unprotect),
+  };
+}
+async function writeVaults(dir: string, system: FakeSystem, data: FakeData): Promise<void> {
+  const v = vaults(dir, system);
+  await v.google.update((draft) => { draft.client = data.google.client; draft.accounts = data.google.accounts; });
+  await v.mega.write(data.mega);
+  await v.shadow.change(() => data.shadow);
+  await v.terabox.change(() => data.terabox);
+}
+async function readVaults(dir: string, system: FakeSystem): Promise<FakeData> {
+  const v = vaults(dir, system);
+  return { google: await v.google.read(), mega: await v.mega.read(), shadow: await v.shadow.accounts(), terabox: await v.terabox.accounts() };
+}
+async function inventory(dir: string): Promise<{ name: string; bytes: string }[]> {
+  const names = (await readdir(dir)).sort();
+  return Promise.all(names.map(async (name) => ({ name, bytes: (await readFile(join(dir, name))).toString('base64') })));
+}
+function equal(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
+
+/** Le client OAuth fictif fait partie de la première fiche Google chiffrée. */
+function snapshot(data: FakeData): TestSnapshot {
+  return {
+    version: 1,
+    accounts: [
+      ...data.google.accounts.map((a, i) => ({ provider: 'google' as const, id: a.id, label: a.name, credential: JSON.stringify({ account: a, ...(i === 0 ? { client: data.google.client } : {}) }) })),
+      ...data.mega.map((a) => ({ provider: 'mega' as const, id: a.id, label: a.name, credential: JSON.stringify(a) })),
+      ...data.shadow.map((a) => ({ provider: 'shadow' as const, id: a.id, label: a.name, credential: JSON.stringify(a) })),
+      ...data.terabox.map((a) => ({ provider: 'terabox' as const, id: a.id, label: a.name, credential: JSON.stringify(a) })),
+    ],
+    settings: { theme: 'dark', textScale: 1.1, downloadFolder: '', organizeDownloads: true },
+  };
+}
+function decodeFakeSnapshot(value: TestSnapshot): FakeData {
+  // Interdit tout autre contenu, même s'il a été chiffré avec une clé valide.
+  if (!equal(value, snapshot(fixture()))) throw new Error('Le laboratoire accepte uniquement ses propres données fictives.');
+  const result: FakeData = { google: { version: 1, accounts: [] }, mega: [], shadow: [], terabox: [] };
+  for (const item of value.accounts) {
+    const data: unknown = JSON.parse(item.credential);
+    if (item.provider === 'google') {
+      const group = data as { account: VaultData['accounts'][number]; client?: VaultData['client'] };
+      result.google.accounts.push(group.account);
+      if (group.client) result.google.client = group.client;
+    } else if (item.provider === 'mega') result.mega.push(data as MegaStoredAccount);
+    else if (item.provider === 'shadow') result.shadow.push(data as ShadowStoredAccount);
+    else result.terabox.push(data as TeraBoxStoredAccount);
+  }
+  return result;
+}
+
+/**
+ * L'appelant ne peut fournir qu'un scénario prédéfini. Aucun chemin ni donnée
+ * personnelle ne peut entrer ; toute écriture est sous un mkdtemp détenu ici.
+ */
+export async function runFictionalVaultLab(scenario: Scenario = 'success'): Promise<LabResult> {
+  if (!['success', 'wrong-key', 'altered', 'missing-terabox', 'corrupt-google', 'destination-occupied'].includes(scenario)) throw new Error('Scénario non autorisé.');
+  const root = await mkdtemp(join(tmpdir(), 'boitier-labo-coffres-fictifs-'));
+  const source = join(root, 'source');
+  const target = join(root, 'cible');
+  const a = fakeSystem();
+  const b = fakeSystem();
+  let sourceUnchanged = false;
+  let destinationUntouched = true;
+  let distinctSystemKeys = false;
+  let result: LabResult['result'] = 'blocked';
+  try {
+    await mkdir(source); await mkdir(target);
+    await writeVaults(source, a, fixture());
+    if (scenario === 'corrupt-google') {
+      await writeFile(join(source, filenames[0]), 'coffre-fictif-invalide');
+      await writeFile(join(source, `${filenames[0]}.bak`), 'sauvegarde-fictive-invalide');
+    }
+    const encrypted = await Promise.all(filenames.map((name) => readFile(join(source, name))));
+    distinctSystemKeys = encrypted.every((data) => b.unprotect(data) === null);
+    if (scenario === 'missing-terabox') {
+      // La source manque logiquement d'un compte, sans supprimer un fichier.
+      const altered = fixture(); altered.terabox.pop();
+      const v = vaults(source, a);
+      await v.terabox.change(() => altered.terabox);
+    }
+    // Inclut tous les coffres et toutes leurs copies de secours fictives.
+    const sourceBefore = await inventory(source);
+    if (scenario === 'destination-occupied') await writeFile(join(target, 'sentinelle-fictive.txt'), 'ne pas remplacer', { flag: 'wx' });
+    const targetBefore = await inventory(target);
+    try {
+      const data = await readVaults(source, a);
+      // Les coffres Google/MEGA peuvent retourner vide en cas d'échec de lecture.
+      // Ne jamais interpréter un coffre incomplet comme une sauvegarde réussie.
+      if (!equal(data, fixture())) throw new Error('Coffre fictif illisible ou incomplet.');
+      const key = createRecoveryKey();
+      const archive = sealTestSnapshot(snapshot(data), key);
+      if (scenario === 'altered') archive[archive.length - 1] ^= 1;
+      const opened = openTestSnapshot(archive, scenario === 'wrong-key' ? createRecoveryKey() : key);
+      const recovered = decodeFakeSnapshot(opened);
+      if ((await readdir(target)).length !== 0) throw new Error('Cible fictive non vide.');
+      await writeVaults(target, b, recovered);
+      const reread = await readVaults(target, b);
+      if (!equal(reread, fixture())) throw new Error('Relecture fictive incomplète.');
+      result = 'success';
+    } catch { result = 'blocked'; }
+    const targetAfter = await inventory(target);
+    destinationUntouched = result === 'blocked' && equal(targetBefore, targetAfter);
+    sourceUnchanged = equal(sourceBefore, await inventory(source));
+    return { result, sourceUnchanged, destinationUntouched, distinctSystemKeys, counts: result === 'success' ? counts : { google: 0, mega: 0, shadow: 0, terabox: 0 } };
+  } finally {
+    a.clear(); b.clear();
+    // Uniquement le répertoire créé par mkdtemp dans cet appel ; jamais des données utilisateur.
+    await rm(root, { recursive: true, force: true });
+  }
+}

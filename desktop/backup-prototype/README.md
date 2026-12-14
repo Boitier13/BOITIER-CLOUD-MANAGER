@@ -41,3 +41,26 @@ Pour construire l'exécutable Windows séparé sur un environnement adapté :
 BOITIER, mais une démonstration à données fictives. La sauvegarde réelle, la
 compatibilité 0.26.0, la restauration transactionnelle et l'audit restent à
 concevoir et à tester avant toute utilisation réelle.
+
+## Laboratoire des coffres fictifs (hors interface)
+
+`node desktop/test/backup-vault-lab.mjs` utilise les classes de coffres du dépôt
+avec 9 comptes Google, 11 MEGA, 4 Shadow et 3 TeraBox inventés, générés dans un
+répertoire temporaire propre au test. Les structures comprennent notamment un
+client et des jetons Google fictifs, des sessions MEGA fictives, des jetons
+Shadow fictifs et des sessions TeraBox fictives. Les noms de domaine et valeurs
+sont de démonstration ; aucun réseau n'est utilisé.
+
+Deux clés locales indépendantes simulent deux machines : elles ne sont **pas**
+Windows DPAPI. Le laboratoire construit une archive chiffrée, vérifie son
+contenu fictif avant d'écrire dans une cible temporaire vide et compare les
+coffres relus, y compris les données d'autorisation fictives. Des scénarios de
+clé incorrecte, archive modifiée, coffre incomplet ou illisible et cible occupée
+sont rejetés avant écriture de la cible. Les fichiers sources et leurs copies de
+secours sont comparés avant et après. Seul le répertoire temporaire créé par le
+test est supprimé à la fin.
+
+Ce laboratoire n'est pas raccordé à la fenêtre de démonstration. Il ne vérifie
+ni les sessions chez les fournisseurs, ni DPAPI, ni toutes les options réelles,
+ni une restauration atomique sur les vrais coffres. Il n'accepte aucun chemin
+ou contenu utilisateur et ne constitue pas une sauvegarde utilisable en pratique.
