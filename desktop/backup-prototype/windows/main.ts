@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDemo, verifyDemo } from '../demo.ts';
+import { localFileKey } from './url-policy.ts';
 
 // Avant app.ready : profil Chromium entièrement distinct, même si BOITIER est ouvert.
 // Jamais de fallback vers le profil standard si la création échoue.
@@ -17,11 +18,13 @@ app.disableHardwareAcceleration();
 void app.whenReady().then(() => {
   const ses = session.defaultSession;
   // Bloque tout réseau et tout fichier local hors des trois ressources de l'essai.
-  const allowed = new Set(['index.html', 'style.css', 'renderer.js'].map((f) => pathToFileURL(join(__dirname, f)).href));
-  let blockedMainFrame = false;
+  const windows = process.platform === 'win32';
+  const allowed = new Set(['index.html', 'style.css', 'renderer.js'].map((f) => localFileKey(pathToFileURL(join(__dirname, f)).href, windows)));
+  let blockedMainFrame = 0;
   ses.webRequest.onBeforeRequest((details, callback) => {
-    const cancel = !allowed.has(details.url);
-    if (cancel && details.resourceType === 'mainFrame') blockedMainFrame = true;
+    const key = localFileKey(details.url, windows);
+    const cancel = key === null || !allowed.has(key);
+    if (cancel && details.resourceType === 'mainFrame') blockedMainFrame = details.url.toLowerCase().endsWith('/app.asar/dist/index.html') ? 9 : 7;
     callback({ cancel });
   });
   ses.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
@@ -48,7 +51,7 @@ void app.whenReady().then(() => {
   if (process.argv.includes('--fictif-smoke-test')) {
     void (async () => {
       try {
-        try { await loaded; } catch { app.exit(blockedMainFrame ? 7 : 8); return; }
+        try { await loaded; } catch { app.exit(blockedMainFrame || 8); return; }
         if (app.getPath('userData') !== profile || app.getPath('sessionData') !== profile) { app.exit(2); return; }
         const ok: unknown = await win.webContents.executeJavaScript(`(async () => {
           const sample = await window.fictif.create();

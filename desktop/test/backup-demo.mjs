@@ -6,8 +6,14 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { createDemo, fakeSnapshot, verifyDemo } from '../backup-prototype/demo.ts';
+import { localFileKey } from '../backup-prototype/windows/url-policy.ts';
 import { createRecoveryKey, sealTestSnapshot } from '../backup-prototype/memory.ts';
 
+assert.equal(localFileKey('file:///C:/TEMP/Nsabc.TMP/app/INDEX.HTML', true), localFileKey('file:///c:/temp/nsabc.tmp/app/index.html', true));
+assert.notEqual(localFileKey('file:///C:/TEMP/OTHER/app/index.html', true), localFileKey('file:///c:/temp/nsabc.tmp/app/index.html', true));
+assert.equal(localFileKey('https://example.org/index.html', true), null);
+assert.equal(localFileKey('file:///C:/temp/index.html?query=1', true), null);
+assert.equal(localFileKey('file:///C:/temp/index.html#fragment', true), null);
 const demo = createDemo();
 assert.equal(verifyDemo(demo.key, demo.archive).count, 27);
 assert.throws(() => verifyDemo(createRecoveryKey(), demo.archive));
@@ -67,7 +73,7 @@ const mockRequire = (name) => {
   return realRequire(name);
 };
 const fakeDir = resolve('fake-prototype-window', 'dist');
-runInNewContext(bundle, { require: mockRequire, __dirname: fakeDir, Buffer, console, process });
+runInNewContext(bundle, { require: mockRequire, __dirname: fakeDir, Buffer, console, process, URL });
 await new Promise((resolve) => setImmediate(resolve));
 assert.deepEqual(paths, [['userData', '/FAUX-PROFIL-ISOLE'], ['sessionData', '/FAUX-PROFIL-ISOLE']]);
 assert.equal(windowOptions.webPreferences.nodeIntegration, false);
