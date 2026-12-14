@@ -239,7 +239,8 @@ async function crossProfileRoot(input: string): Promise<string> {
  * Source ou destination d'un test de profils Windows. Le dossier ne peut être
  * qu'un répertoire CI fictif dédié. Aucune donnée utilisateur n'est acceptée.
  */
-export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string): Promise<void> {
+type FictionalLocalStorage = { read: () => Promise<string | null>; writeIfEmpty: (value: string) => Promise<boolean> };
+export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage): Promise<void> {
   if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Scénario fictif invalide.');
   const root = await crossProfileRoot(directory);
   const source = join(root, 'coffres-source-fictifs');
@@ -252,12 +253,17 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
     await writeVaults(source, system, expected);
     const data = await readExactFictionalVaultFiles(source, system);
     if (!equal(data, expected)) throw new Error('Source fictive illisible.');
+    // Le stockage ne peut fournir que notre état inventé exact, jamais un autre contenu.
+    const raw = await storage.read();
+    if (raw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Stockage source non fictif.');
+    const local = JSON.parse(raw) as CombinedState;
     const recoveryKey = createRecoveryKey();
-    // Une archive unique transporte les coffres et les réglages fictifs liés.
-    const archive = sealTestSnapshot(combinedSnapshot(data, linkedFictionalState(data)), recoveryKey);
+    // Une archive unique transporte les coffres et le stockage fictif réellement relu.
+    const archive = sealTestSnapshot(combinedSnapshot(data, local), recoveryKey);
     await writeFile(archivePath, archive, { flag: 'wx', mode: 0o600 });
     // Clé aléatoire et identité du laboratoire, jamais les données d'un utilisateur.
     await writeFile(metadataPath, JSON.stringify({ recoveryKey, identity }), { flag: 'wx', mode: 0o600 });
+    if (await storage.read() !== raw) throw new Error('Stockage source fictif modifié.');
     return;
   }
   const metadataStat = await lstat(metadataPath);
@@ -282,6 +288,7 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
   validateFictionalLinks(data, state);
   if (state.favorites.length !== 4 || state.accounts.length !== 27) throw new Error('Réglages fictifs incomplets.');
+  if (await storage.read() !== null) throw new Error('Stockage cible fictif occupé.');
   await mkdir(target); // Cible nouvelle obligatoire : jamais d'écrasement.
   await writeVaults(target, system, data);
   const targetData = await readExactFictionalVaultFiles(target, system);
@@ -289,7 +296,28 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   if (!equal(await readVaults(target, system), fixture())) throw new Error('Restauration fictive incomplète.');
   const targetEncrypted = await Promise.all(filenames.map((name) => readFile(join(target, name))));
   if (targetEncrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre cible fictif non protégé.');
+  const targetRaw = JSON.stringify(state);
+  if (!await storage.writeIfEmpty(targetRaw) || await storage.read() !== targetRaw) throw new Error('Stockage cible fictif non écrit.');
+  validateFictionalLinks(targetData, JSON.parse(targetRaw) as CombinedState);
   if (!equal(sourceBefore, await inventory(source))) throw new Error('Source fictive modifiée.');
+}
+
+/** Relecture dans un nouveau processus, uniquement du répertoire CI fictif. */
+export async function verifyFictionalCrossProfileTarget(directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage): Promise<void> {
+  const root = await crossProfileRoot(directory);
+  const metadataPath = join(root, 'cle-et-identite-fictives.json');
+  const info = await lstat(metadataPath);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 1024) throw new Error('Métadonnées fictives invalides.');
+  const metadata: unknown = JSON.parse(await readFile(metadataPath, 'utf8'));
+  if (!metadata || typeof metadata !== 'object') throw new Error('Métadonnées fictives invalides.');
+  const sourceIdentity = (metadata as { identity?: unknown }).identity;
+  if (typeof sourceIdentity !== 'string' || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(sourceIdentity) || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || sourceIdentity === identity) throw new Error('Deux identités Windows distinctes sont requises.');
+  const data = await readExactFictionalVaultFiles(join(root, 'coffres-cible-fictifs'), system);
+  const expected = linkedFictionalState(data);
+  expected.settings.downloadFolder = '';
+  const raw = await storage.read();
+  if (raw !== JSON.stringify(expected)) throw new Error('Relecture cible fictive échouée.');
+  validateFictionalLinks(data, JSON.parse(raw) as CombinedState);
 }
 
 /**
@@ -398,6 +426,11 @@ export async function runStrictFictionalVaultLab(system: LocalProtector, scenari
 type CombinedState = ReturnType<typeof fictionalLocalState>;
 type LinkedAccount = CombinedState['accounts'][number] & { googleId?: string; megaId?: string; shadowId?: string; teraboxId?: string };
 type CombinedScenario = 'success' | 'missing-link' | 'duplicate-link' | 'provider-mismatch' | 'orphan-favorite' | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
+
+/** Uniquement l'état synthétique de référence, sans aucune lecture externe. */
+export function fictionalCombinedSourceState(): string {
+  return JSON.stringify(linkedFictionalState(fixture()));
+}
 
 function linkedFictionalState(vaultData: FakeData): CombinedState {
   const state = fictionalLocalState();

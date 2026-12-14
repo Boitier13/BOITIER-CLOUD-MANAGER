@@ -204,12 +204,34 @@ un doublon, un fournisseur incohérent, un favori orphelin, un coffre absent,
 une archive modifiée, une mauvaise clé, une cible occupée ou un échec simulé
 d'écriture bloquent l'essai sans modifier sa source ni publier sa cible.
 
-Le test Windows utilise le vrai DPAPI sur un profil ; le test à deux utilisateurs
-Windows utilise lui aussi maintenant l'archive combinée et contrôle les liens
-après relecture des coffres sous la seconde identité. **Dans cet essai combiné,
-l'état local cible reste simulé en mémoire** : il n'est pas écrit dans le
-`localStorage` Chromium. Le vrai stockage Chromium a été testé séparément pour
-les réglages fictifs. Ni la concurrence, ni une transaction atomique entre
-coffres et Chromium, ni la reprise après coupure, ni le fonctionnement des
-vraies sessions auprès des fournisseurs ne sont démontrés par ce test combiné.
-Ce n'est pas encore un outil de sauvegarde ou de migration réelle.
+Le laboratoire combiné mono-profil ci-dessus simule l'état local en mémoire et
+utilise DPAPI réel dans le test Windows. Le parcours CI à deux identités, décrit
+ci-dessous, utilise désormais des stockages Chromium fictifs séparés. Ni la
+concurrence, ni une transaction atomique entre coffres et Chromium, ni la reprise
+après coupure, ni le fonctionnement des vraies sessions auprès des fournisseurs
+ne sont démontrés. Ce n'est pas un outil de sauvegarde ou de migration réelle.
+
+## Parcours combiné entre deux profils et deux stockages Chromium fictifs
+
+Sur le runner Windows temporaire, la source inscrit l'état fictif exact dans son
+propre `localStorage`, le relit et l'associe aux quatre coffres fictifs dans une
+archive chiffrée. La seconde identité utilise un profil Electron entièrement
+séparé ; elle refuse les coffres bruts source, ouvre l'archive, recrée les
+coffres avec son DPAPI et enregistre les réglages dans son propre `localStorage`.
+Le chemin de téléchargement fictif ancien est remplacé par le choix système.
+Les comptes et favoris sont reliés aux coffres par leurs identifiants fictifs.
+
+Une partition fictive occupée et une seconde tentative sont refusées sans
+remplacement ; les coffres déjà écrits et la valeur occupée sont comparés. Après
+fermeture du processus cible, un nouveau processus sous la même seconde identité
+relit les quatre coffres et le stockage ; un autre processus sous l'identité
+source vérifie que le stockage source est inchangé. Les fichiers de coffre source
+sont comparés avant/après. Réseau et accès aux vrais profils sont interdits.
+
+**La restauration n'est pas transactionnelle.** Le laboratoire écrit d'abord
+les coffres puis le stockage : si cette dernière écriture échoue, des coffres
+fictifs peuvent rester dans la cible de test ; ils ne sont pas supprimés ni
+annoncés comme succès, et une nouvelle tentative ne les écrase pas. Il ne teste
+ni l'application BOITIER complète, ni une panne de courant, ni la concurrence,
+ni des comptes ou sessions réels. Les clés de l'essai sont fictives et ne
+constituent pas une solution de conservation de clé pour l'utilisateur.

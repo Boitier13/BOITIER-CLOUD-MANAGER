@@ -1,34 +1,121 @@
 /** Test GitHub Windows uniquement : identités OS distinctes et données fictives. */
-import { app, safeStorage } from 'electron';
+import { app, BrowserWindow, safeStorage, session, type Session } from 'electron';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { runFictionalCrossProfileLab } from '../vault-lab.ts';
+import { pathToFileURL } from 'node:url';
+import { fictionalCombinedSourceState, runFictionalCrossProfileLab, verifyFictionalCrossProfileTarget } from '../vault-lab.ts';
+import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
+import { localFileKey } from './url-policy.ts';
 
 try {
   const stage = process.argv[2];
   const directory = process.argv[3];
-  if (process.platform !== 'win32' || (stage !== 'source' && stage !== 'target') || !directory || !process.env.PUBLIC) throw new Error('Scénario CI invalide.');
+  if (process.platform !== 'win32' || (stage !== 'source' && stage !== 'target' && stage !== 'verify-source' && stage !== 'verify-target') || !directory || !process.env.PUBLIC) throw new Error('Scénario CI invalide.');
   const root = realpathSync(directory);
   const publicRoot = realpathSync(process.env.PUBLIC);
   if (dirname(root).toLowerCase() !== publicRoot.toLowerCase() || !/^BOITIER-DPAPI-FICTIF-[0-9a-f]{32}$/.test(basename(root)) || readFileSync(join(root, 'marqueur-fictif.txt'), 'utf8') !== 'BOITIER-DPAPI-CI-FICTIF-v1') throw new Error('Dossier CI non autorisé.');
   const output = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
   const identity = output.match(/S-1-(?:[0-9]+-)*[0-9]+/)?.[0];
   if (!identity) throw new Error('Identité Windows introuvable.');
-  const profile = join(root, stage === 'source' ? 'electron-source-fictif' : 'electron-cible-fictif');
-  mkdirSync(profile); // pas de partage ni de réutilisation du profil Electron.
+  const profile = join(root, stage === 'target' || stage === 'verify-target' ? 'electron-cible-fictif' : 'electron-source-fictif');
+  if (stage === 'verify-source' || stage === 'verify-target') {
+    const info = lstatSync(profile);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Profil fictif invalide.');
+    if (stage === 'verify-source') {
+      const meta = JSON.parse(readFileSync(join(root, 'cle-et-identite-fictives.json'), 'utf8')) as { identity?: unknown };
+      if (meta.identity !== identity) throw new Error('Identité source incorrecte.');
+    }
+  } else mkdirSync(profile); // Pas de partage ni de réutilisation pour une nouvelle source/cible.
+  const page = join(root, 'page-stockage-fictif.html');
+  const markup = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Essai fictif</title>';
+  if (stage === 'source') writeFileSync(page, markup, { flag: 'wx' });
+  else if (readFileSync(page, 'utf8') !== markup) throw new Error('Page fictive invalide.');
   app.setName('BOITIER test deux profils fictifs');
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
+  app.disableHardwareAcceleration();
   void app.whenReady().then(async () => {
+    const windows: BrowserWindow[] = [];
     try {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('DPAPI indisponible.');
-      await runFictionalCrossProfileLab(stage, root, {
-        protect: (plain) => safeStorage.encryptString(plain),
-        unprotect: (cipher) => { try { return safeStorage.decryptString(cipher); } catch { return null; } },
-      }, identity);
+      const allowed = localFileKey(pathToFileURL(page).href, true);
+      if (!allowed) throw new Error('Page fictive invalide.');
+      const configure = (ses: Session) => {
+        ses.webRequest.onBeforeRequest((details, done) => done({ cancel: localFileKey(details.url, true) !== allowed }));
+        ses.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+      };
+      const createWindow = async (ses: Session) => {
+        const w = new BrowserWindow({ show: false, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+        windows.push(w);
+        w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        w.webContents.on('will-navigate', event => event.preventDefault());
+        await w.loadFile(page);
+        return w;
+      };
+      const adapter = (win: BrowserWindow, ses: Session) => ({
+        read: (): Promise<string | null> => win.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)})`) as Promise<string | null>,
+        writeIfEmpty: async (raw: string): Promise<boolean> => {
+          const result: unknown = await win.webContents.executeJavaScript(`(() => { const key = ${JSON.stringify(FICTIONAL_STORAGE_KEY)}, value = ${JSON.stringify(raw)}; if (localStorage.getItem(key) !== null) return false; localStorage.setItem(key, value); return localStorage.getItem(key) === value; })()`);
+          await ses.flushStorageData();
+          return result === true;
+        },
+      });
+      const sys = {
+        protect: (plain: string) => safeStorage.encryptString(plain),
+        unprotect: (cipher: Buffer) => { try { return safeStorage.decryptString(cipher); } catch { return null; } },
+      };
+      const ses = session.defaultSession;
+      configure(ses);
+      let window = await createWindow(ses);
+      let store = adapter(window, ses);
+      if (stage === 'verify-target') {
+        await verifyFictionalCrossProfileTarget(root, sys, identity, store);
+      } else if (stage === 'verify-source') {
+        if (await store.read() !== fictionalCombinedSourceState()) throw new Error('Stockage source fictif modifié.');
+      } else if (stage === 'source') {
+        const sample = fictionalCombinedSourceState();
+        if (!await store.writeIfEmpty(sample) || await store.read() !== sample) throw new Error('Stockage source fictif indisponible.');
+        window.destroy();
+        window = await createWindow(ses);
+        store = adapter(window, ses);
+        if (await store.read() !== sample) throw new Error('Relecture source fictive échouée.');
+        await runFictionalCrossProfileLab('source', root, sys, identity, store);
+        if (await store.read() !== sample) throw new Error('Stockage source fictif modifié.');
+      } else {
+        if (await store.read() !== null) throw new Error('Stockage cible fictif non vierge.');
+        // Une partition séparée représente une cible déjà occupée : elle reste inchangée.
+        const occupiedSession = session.fromPartition('persist:occupee-fictive');
+        configure(occupiedSession);
+        const occupied = await createWindow(occupiedSession);
+        const occupiedStore = adapter(occupied, occupiedSession);
+        const sentinel = 'sentinelle-fictive';
+        if (!await occupiedStore.writeIfEmpty(sentinel)) throw new Error('Sentinelle fictive indisponible.');
+        let blocked = false;
+        try { await runFictionalCrossProfileLab('target', root, sys, identity, occupiedStore); } catch (error) { blocked = error instanceof Error && error.message === 'Stockage cible fictif occupé.'; }
+        if (!blocked || await occupiedStore.read() !== sentinel || existsSync(join(root, 'coffres-cible-fictifs'))) throw new Error('Cible occupée fictive modifiée.');
+        await runFictionalCrossProfileLab('target', root, sys, identity, store);
+        const restored = await store.read();
+        if (!restored) throw new Error('Stockage cible fictif vide.');
+        const data = JSON.parse(restored) as { accounts: unknown[]; favorites: unknown[]; settings: { downloadFolder: string; theme: string } };
+        if (data.accounts.length !== 27 || data.favorites.length !== 4 || data.settings.downloadFolder !== '' || data.settings.theme !== 'light') throw new Error('Réglages fictifs incomplets.');
+        const names = ['google-accounts.enc', 'mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc'];
+        const digest = () => names.map(name => createHash('sha256').update(readFileSync(join(root, 'coffres-cible-fictifs', name))).digest('hex')).join(',');
+        const before = digest();
+        let repeatedBlocked = false;
+        try { await runFictionalCrossProfileLab('target', root, sys, identity, store); } catch (error) { repeatedBlocked = error instanceof Error && error.message === 'Stockage cible fictif occupé.'; }
+        if (!repeatedBlocked || await store.read() !== restored || digest() !== before) throw new Error('Répétition fictive non protégée.');
+        window.destroy();
+        window = await createWindow(ses);
+        store = adapter(window, ses);
+        if (await store.read() !== restored) throw new Error('Relecture cible fictive échouée.');
+        if (await occupiedStore.read() !== sentinel) throw new Error('Sentinelle fictive modifiée.');
+      }
+      windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       app.exit(0);
     } catch (error) {
+      windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       // Codes bornés : jamais de chemin, identifiant ou secret dans le journal.
       const message = error instanceof Error ? error.message : '';
       const code = message === 'Deux identités Windows distinctes sont requises.' ? 10
@@ -36,7 +123,9 @@ try {
         : message === 'Restauration fictive incomplète.' ? 12
         : message === 'Coffre cible fictif non protégé.' ? 13
         : message === 'Source fictive modifiée.' ? 14
-        : stage === 'source' ? 4 : 5;
+        : message === 'Stockage source fictif modifié.' ? 15
+        : message === 'Relecture cible fictive échouée.' ? 16
+        : stage === 'source' ? 4 : stage === 'target' ? 5 : 6;
       app.exit(code);
     }
   });

@@ -62,12 +62,25 @@ try {
   } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
   if (!$second.WaitForExit(90000)) { $second.Kill(); throw 'Test du second profil expiré.' }
   if ($second.ExitCode -ne 0) { throw "Test du second profil échoué ($($second.ExitCode))." }
-  Write-Output 'Deux identités Windows distinctes : coffres bruts refusés, archive fictive restaurée.'
+  $phase = 'relecture après redémarrage du second profil'
+  try {
+    $env:TEMP = $root; $env:TMP = $root
+    $targetCheck = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'verify-target', "`"$root`"") -Credential $credential -LoadUserProfile -PassThru
+  } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
+  if (!$targetCheck.WaitForExit(90000)) { $targetCheck.Kill(); throw 'Relecture du second profil expirée.' }
+  if ($targetCheck.ExitCode -ne 0) { throw "Relecture du second profil échouée ($($targetCheck.ExitCode))." }
+  $phase = 'vérification finale du profil Windows source'
+  $check = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'verify-source', "`"$root`"") -PassThru
+  if (!$check.WaitForExit(60000)) { $check.Kill(); throw 'Vérification de la source expirée.' }
+  if ($check.ExitCode -ne 0) { throw "Vérification de la source échouée ($($check.ExitCode))." }
+  Write-Output 'Deux identités Windows : coffres DPAPI et stockage Chromium fictifs relus ; source inchangée.'
 } catch {
   # Message contrôlé : ne pas publier de valeur de compte, clé ou mot de passe.
   Write-Output "::error::Échec de l’étape : $phase"
   if ($null -ne $first -and $first.HasExited -and $phase -eq 'test du profil Windows source') { Write-Output "::error::Code source : $($first.ExitCode)" }
   if ($null -ne $second -and $second.HasExited -and $phase -eq 'test du second profil Windows') { Write-Output "::error::Code cible : $($second.ExitCode)" }
+  if ($null -ne $targetCheck -and $targetCheck.HasExited -and $phase -eq 'relecture après redémarrage du second profil') { Write-Output "::error::Code relecture cible : $($targetCheck.ExitCode)" }
+  if ($null -ne $check -and $check.HasExited -and $phase -eq 'vérification finale du profil Windows source') { Write-Output "::error::Code vérification source : $($check.ExitCode)" }
   throw 'Échec du test fictif entre deux profils Windows.'
 } finally {
   $credential = $null
