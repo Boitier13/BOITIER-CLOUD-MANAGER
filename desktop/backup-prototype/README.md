@@ -96,3 +96,28 @@ protection DPAPI. Les SID sont contrôlés comme distincts et les sources fictiv
 sont comparées avant/après. Le script supprime le compte et le dossier de test
 qu'il vient de créer. Le runner est jetable ; le test ne s'exécute pas sur le PC
 réel et ne vérifie pas les sessions auprès des fournisseurs.
+
+## Lecture stricte et préparation isolée (données fictives)
+
+Le laboratoire lit directement les quatre fichiers créés par ses propres
+classes BOITIER, en lecture seule. Il refuse les fichiers absents, vides,
+non réguliers, trop volumineux, indéchiffrables ou JSON invalide et compare
+l'intégralité de leur contenu déchiffré aux données inventées attendues. Aucun
+filtrage de comptes, valeur vide par défaut ou repli automatique sur un `.bak`
+n'est accepté : un fichier principal illisible bloque même si sa copie existe.
+Il n'accepte aucun chemin utilisateur ni contenu réel.
+
+Après vérification de l'archive fictive, les coffres sont créés dans un dossier
+intermédiaire temporaire et relus avant publication vers une cible de test
+absente. Les essais couvrent les quatre fichiers manquants, données incomplètes,
+version incorrecte, doublon, mauvaise clé, archive altérée, cible occupée et
+échec pendant l'écriture. Ils vérifient que les sources et la cible préexistante
+restent inchangées et qu'aucune cible n'est publiée en cas de refus testé. Le
+contrôle est répété sous DPAPI Windows ; la lecture stricte est aussi employée
+par le test entre les deux utilisateurs Windows CI.
+
+C'est un test fermé, mono-processus, pas une restauration transactionnelle
+réelle : il ne gère pas encore la concurrence, les pannes brutales, la reprise,
+les réglages Chromium, les différentes versions et variations légitimes de
+coffres, ni les vrais chemins. Il ne prouve pas que tous les comptes réels sont
+lisibles ou utilisables, et ne doit pas être utilisé pour migrer des données.

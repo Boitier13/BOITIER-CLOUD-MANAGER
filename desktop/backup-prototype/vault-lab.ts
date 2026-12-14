@@ -4,9 +4,10 @@
  * La protection est fournie par le test ; ce module ne restaure aucune donnée réelle.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Vault, type Protect, type Unprotect, type VaultData } from '../google/vault.ts';
 import { MegaVault, type MegaStoredAccount } from '../mega/store.ts';
 import { ShadowVault, type ShadowStoredAccount } from '../shadow/vault.ts';
@@ -248,7 +249,7 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
     await mkdir(source); // Jamais de réutilisation ou de remplacement d'une source.
     const expected = fixture();
     await writeVaults(source, system, expected);
-    const data = await readVaults(source, system);
+    const data = await readExactFictionalVaultFiles(source, system);
     if (!equal(data, expected)) throw new Error('Source fictive illisible.');
     const recoveryKey = createRecoveryKey();
     const archive = sealTestSnapshot(snapshot(data), recoveryKey);
@@ -277,8 +278,111 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   const data = decodeFakeSnapshot(openTestSnapshot(archive, values.recoveryKey));
   await mkdir(target); // Cible nouvelle obligatoire : jamais d'écrasement.
   await writeVaults(target, system, data);
+  await readExactFictionalVaultFiles(target, system);
   if (!equal(await readVaults(target, system), fixture())) throw new Error('Restauration fictive incomplète.');
   const targetEncrypted = await Promise.all(filenames.map((name) => readFile(join(target, name))));
   if (targetEncrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre cible fictif non protégé.');
   if (!equal(sourceBefore, await inventory(source))) throw new Error('Source fictive modifiée.');
+}
+
+/**
+ * Lecteur strict du laboratoire : aucun repli sur .bak, aucune liste vide par
+ * défaut et aucun filtrage silencieux. Privé et limité à nos fixtures exactes.
+ * Ce n'est pas encore un lecteur général de coffres utilisateur.
+ */
+async function readExactFictionalVaultFiles(dir: string, system: LocalProtector): Promise<FakeData> {
+  const decoded: unknown[] = [];
+  for (const name of filenames) {
+    const path = join(dir, name);
+    const info = await lstat(path);
+    if (!info.isFile() || info.isSymbolicLink() || info.size === 0 || info.size > 2 * 1024 * 1024) throw new Error('Coffre fictif non régulier ou trop volumineux.');
+    const encrypted = await readFile(path);
+    const plain = system.unprotect(encrypted);
+    if (!plain) throw new Error('Coffre fictif indéchiffrable.');
+    try { decoded.push(JSON.parse(plain) as unknown); }
+    catch { throw new Error('Format JSON fictif invalide.'); }
+  }
+  const expected = fixture();
+  // Comparaison des objets décodés sans filtrage : une version, propriété,
+  // autorisation, ou fiche modifiée/manquante ne peut pas être cachée.
+  const wanted: unknown[] = [expected.google, { version: 1, accounts: expected.mega }, expected.shadow, expected.terabox];
+  if (!isDeepStrictEqual(decoded, wanted)) throw new Error('Contenu fictif différent ou incomplet.');
+  return expected;
+}
+
+type StrictScenario = 'success' | 'missing-google' | 'missing-mega' | 'missing-shadow' | 'missing-terabox' | 'bad-google-with-backup' | 'wrong-system' | 'bad-json' | 'bad-version' | 'incomplete' | 'extra-account' | 'target-occupied' | 'write-failure' | 'wrong-key' | 'altered';
+export type StrictLabResult = { result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; published: boolean; counts: typeof counts };
+
+/**
+ * Test clos : aucun chemin ni contenu externe ; source, cible et étape de
+ * préparation sont tous créés dans un seul mkdtemp et supprimés ensuite.
+ */
+export async function runStrictFictionalVaultLab(system: LocalProtector, scenario: StrictScenario = 'success'): Promise<StrictLabResult> {
+  const scenarios: StrictScenario[] = ['success', 'missing-google', 'missing-mega', 'missing-shadow', 'missing-terabox', 'bad-google-with-backup', 'wrong-system', 'bad-json', 'bad-version', 'incomplete', 'extra-account', 'target-occupied', 'write-failure', 'wrong-key', 'altered'];
+  if (!scenarios.includes(scenario)) throw new Error('Scénario fictif non autorisé.');
+  const root = await mkdtemp(join(tmpdir(), 'boitier-lecture-stricte-fictive-'));
+  const source = join(root, 'source');
+  const staging = join(root, 'preparation');
+  const target = join(root, 'cible');
+  const other = fakeSystem();
+  try {
+    await mkdir(source);
+    await writeVaults(source, system, fixture());
+    if (scenario.startsWith('missing-')) {
+      const index = ['missing-google', 'missing-mega', 'missing-shadow', 'missing-terabox'].indexOf(scenario);
+      await rm(join(source, filenames[index])); // Uniquement une fixture créée ci-dessus.
+    }
+    if (scenario === 'bad-google-with-backup') await writeFile(join(source, filenames[0]), 'invalide-fictif');
+    if (scenario === 'bad-json' || scenario === 'bad-version' || scenario === 'incomplete' || scenario === 'extra-account') {
+      const fake = fixture();
+      let text: string;
+      if (scenario === 'bad-json') text = '{invalide-fictif';
+      else if (scenario === 'bad-version') text = JSON.stringify({ ...fake.google, version: 999 });
+      else if (scenario === 'incomplete') { fake.google.accounts.pop(); text = JSON.stringify(fake.google); }
+      else { fake.google.accounts.push({ ...fake.google.accounts[0] }); text = JSON.stringify(fake.google); }
+      const cipher = system.protect(text);
+      if (!cipher) throw new Error('Protection fictive indisponible.');
+      await writeFile(join(source, filenames[0]), cipher);
+    }
+    if (scenario === 'target-occupied') {
+      await mkdir(target);
+      await writeFile(join(target, 'sentinelle-fictive.txt'), 'ne pas remplacer', { flag: 'wx' });
+    }
+    const sourceBefore = await inventory(source);
+    const targetBefore = scenario === 'target-occupied' ? await inventory(target) : null;
+    let result: StrictLabResult['result'] = 'blocked';
+    let published = false;
+    try {
+      const sourceData = await readExactFictionalVaultFiles(source, scenario === 'wrong-system' ? other : system);
+      const key = createRecoveryKey();
+      const archive = sealTestSnapshot(snapshot(sourceData), key);
+      if (scenario === 'altered') archive[archive.length - 1] ^= 1;
+      const recovered = decodeFakeSnapshot(openTestSnapshot(archive, scenario === 'wrong-key' ? createRecoveryKey() : key));
+      // Dans ce laboratoire mono-processus, on refuse une cible déjà présente.
+      try { await lstat(target); throw new Error('Cible fictive occupée.'); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      await mkdir(staging); // jamais dans le dossier BOITIER
+      let writes = 0;
+      const writer: LocalProtector = scenario === 'write-failure' ? {
+        protect: (value) => ++writes === 3 ? null : system.protect(value), unprotect: system.unprotect,
+      } : system;
+      await writeVaults(staging, writer, recovered);
+      await readExactFictionalVaultFiles(staging, system);
+      if (!equal(await readVaults(staging, system), fixture())) throw new Error('Relecture fictive incomplète.');
+      await rename(staging, target); // Uniquement ce laboratoire isolé, sans concurrence.
+      published = true;
+      result = 'success';
+    } catch { result = 'blocked'; }
+    let targetAfter: { name: string; bytes: string }[] | null = null;
+    try { targetAfter = await inventory(target); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    return {
+      result, sourceUnchanged: equal(sourceBefore, await inventory(source)),
+      destinationUnchanged: equal(targetBefore, targetAfter), published,
+      counts: result === 'success' ? counts : { google: 0, mega: 0, shadow: 0, terabox: 0 },
+    };
+  } finally {
+    other.clear();
+    await rm(root, { recursive: true, force: true });
+  }
 }
