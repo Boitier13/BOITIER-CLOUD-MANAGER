@@ -52,6 +52,7 @@ try {
   $first = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'source', "`"$root`"") -PassThru
   if (!$first.WaitForExit(60000)) { $first.Kill(); throw 'Test du profil source expiré.' }
   if ($first.ExitCode -ne 0) { throw "Test du profil source échoué ($($first.ExitCode))." }
+  if (!(Test-Path -LiteralPath (Join-Path $root 'verification-source.ok'))) { throw 'Vérification source inachevée.' }
   $phase = 'test du second profil Windows'
   $credential = [System.Management.Automation.PSCredential]::new(".\$userName", $password)
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
@@ -62,6 +63,7 @@ try {
   } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
   if (!$second.WaitForExit(90000)) { $second.Kill(); throw 'Test du second profil expiré.' }
   if ($second.ExitCode -ne 0) { throw "Test du second profil échoué ($($second.ExitCode))." }
+  if (!(Test-Path -LiteralPath (Join-Path $root 'verification-target.ok'))) { throw 'Vérification cible inachevée.' }
   $phase = 'relecture après redémarrage du second profil'
   try {
     $env:TEMP = $root; $env:TMP = $root
@@ -69,10 +71,12 @@ try {
   } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
   if (!$targetCheck.WaitForExit(90000)) { $targetCheck.Kill(); throw 'Relecture du second profil expirée.' }
   if ($targetCheck.ExitCode -ne 0) { throw "Relecture du second profil échouée ($($targetCheck.ExitCode))." }
+  if (!(Test-Path -LiteralPath (Join-Path $root 'verification-verify-target.ok'))) { throw 'Relecture cible inachevée.' }
   $phase = 'vérification finale du profil Windows source'
   $check = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'verify-source', "`"$root`"") -PassThru
   if (!$check.WaitForExit(60000)) { $check.Kill(); throw 'Vérification de la source expirée.' }
   if ($check.ExitCode -ne 0) { throw "Vérification de la source échouée ($($check.ExitCode))." }
+  if (!(Test-Path -LiteralPath (Join-Path $root 'verification-verify-source.ok'))) { throw 'Relecture source inachevée.' }
   Write-Output 'Deux identités Windows : coffres DPAPI et stockage Chromium fictifs relus ; source inchangée.'
 } catch {
   # Message contrôlé : ne pas publier de valeur de compte, clé ou mot de passe.

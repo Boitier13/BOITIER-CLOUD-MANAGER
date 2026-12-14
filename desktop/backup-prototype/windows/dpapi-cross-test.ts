@@ -36,6 +36,8 @@ try {
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
   app.disableHardwareAcceleration();
+  // La fenêtre fictive est détruite puis rouverte : ne pas quitter entre les deux.
+  app.on('window-all-closed', () => {});
   void app.whenReady().then(async () => {
     const windows: BrowserWindow[] = [];
     let phase = 1;
@@ -138,6 +140,8 @@ try {
         if (await occupiedStore.read() !== sentinel) throw new Error('Sentinelle fictive modifiée.');
       }
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
+      // Une sortie Electron prématurée de code zéro ne suffit pas à valider le test.
+      writeFileSync(join(root, `verification-${stage}.ok`), 'OK-FICTIF', { flag: 'wx' });
       app.exit(0);
     } catch (error) {
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
