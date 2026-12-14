@@ -43,7 +43,7 @@ void app.whenReady().then(() => {
   if (process.argv.includes('--fictif-smoke-test')) {
     void (async () => {
       try {
-        await loaded;
+        try { await loaded; } catch { app.exit(5); return; }
         if (app.getPath('userData') !== profile || app.getPath('sessionData') !== profile) { app.exit(2); return; }
         const ok: unknown = await win.webContents.executeJavaScript(`(async () => {
           const sample = await window.fictif.create();
@@ -52,7 +52,8 @@ void app.whenReady().then(() => {
           let networkBlocked = false;
           try { await fetch('https://example.invalid/'); } catch { networkBlocked = true; }
           return good.ok === true && good.count === 27 && bad.ok === false && networkBlocked;
-        })()`);
+        })()`).catch(() => { app.exit(6); return null; });
+        if (ok === null) return;
         app.exit(ok === true ? 0 : 3);
       } catch { app.exit(4); }
     })();
