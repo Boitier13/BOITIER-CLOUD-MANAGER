@@ -121,3 +121,31 @@ réelle : il ne gère pas encore la concurrence, les pannes brutales, la reprise
 les réglages Chromium, les différentes versions et variations légitimes de
 coffres, ni les vrais chemins. Il ne prouve pas que tous les comptes réels sont
 lisibles ou utilisables, et ne doit pas être utilisé pour migrer des données.
+
+## Interruptions et reprise en laboratoire
+
+`desktop/test/backup-recovery.mjs` utilise les classes des quatre coffres et 27
+comptes inventés dans un dossier temporaire créé pour chaque essai. Les données
+sources déchiffrées et strictement vérifiées alimentent une archive fictive
+chiffrée ; un processus distinct ouvre cette archive et prépare les quatre
+coffres de destination. Seules les données inventées exactement attendues
+sont acceptées. La protection locale est simulée, pas DPAPI ; les clés de test
+sont stockées dans le dossier temporaire uniquement pour permettre les relances.
+
+Le processus de restauration s'arrête brutalement à six points : après contrôle
+de l'archive, après le premier coffre, avec un fichier temporaire incomplet,
+après les quatre coffres, après vérification, et après publication de la cible.
+Un nouveau processus recommence à partir de l'archive, sans réutiliser ni
+modifier les dossiers partiels. Si la cible existe déjà, elle est vérifiée et
+n'est jamais réécrite. Les essais répètent aussi une interruption et une reprise,
+contrôlent la source et les dossiers partiels, et refusent une mauvaise clé,
+une archive tronquée ou altérée et une cible occupée ou incomplète.
+
+Ces simulations testent la sortie d'un processus, pas une coupure de courant,
+un crash du système ou les garanties de persistance du disque. Le scénario est
+mono-processus (pas de compétition simultanée entre restaurations), ne gère pas
+le verrouillage de BOITIER, et ne constitue ni une reprise de production ni une
+restauration transactionnelle. Les dossiers partiels restent dans le laboratoire
+jusqu'à sa suppression de fin de test ; il n'y a ici aucune logique de suppression
+des dossiers réels. Les réglages sont fictifs et les sessions ne sont pas testées
+auprès des fournisseurs.

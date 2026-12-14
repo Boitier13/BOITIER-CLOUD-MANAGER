@@ -9,6 +9,7 @@ on:
       - 'desktop/test/backup-demo.mjs'
       - 'desktop/test/backup-file.mjs'
       - 'desktop/test/backup-vault-lab.mjs'
+      - 'desktop/test/backup-recovery.mjs'
       - 'desktop/test/backup-dpapi-cross.mjs'
       - '.github/workflows/backup-fictive.yml'
       - 'package*.json'
