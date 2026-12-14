@@ -82,3 +82,17 @@ réinstallation ni de validité des sessions chez les fournisseurs. `npm run
 backup:test` compile cet exécutable de test ; le workflow GitHub Windows l'exécute
 avec Electron. Le fichier de test n'est pas inclus dans la démonstration portable
 utilisateur. Les tests Node locaux emploient toujours un chiffrement simulé.
+
+## Essai à deux utilisateurs Windows distincts (CI éphémère)
+
+Le test `cross-profile-ci.ps1` ne s'exécute que sur un runner Windows hébergé
+par GitHub. Il crée un compte Windows local temporaire non administrateur et un
+répertoire de travail fictif à accès restreint. Son mot de passe aléatoire ne
+sert qu'à cet essai, ne doit pas être affiché et n'est jamais demandé à
+l'utilisateur. L'identité source chiffre quatre coffres fictifs via DPAPI,
+crée une archive protégée ; la seconde identité vérifie que les coffres bruts
+ne se déchiffrent pas, puis importe l'archive dans une cible vide sous sa propre
+protection DPAPI. Les SID sont contrôlés comme distincts et les sources fictives
+sont comparées avant/après. Le script supprime le compte et le dossier de test
+qu'il vient de créer. Le runner est jetable ; le test ne s'exécute pas sur le PC
+réel et ne vérifie pas les sessions auprès des fournisseurs.

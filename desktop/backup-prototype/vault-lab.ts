@@ -4,9 +4,9 @@
  * La protection est fournie par le test ; ce module ne restaure aucune donnée réelle.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Vault, type Protect, type Unprotect, type VaultData } from '../google/vault.ts';
 import { MegaVault, type MegaStoredAccount } from '../mega/store.ts';
 import { ShadowVault, type ShadowStoredAccount } from '../shadow/vault.ts';
@@ -217,4 +217,68 @@ export async function runFictionalSystemLab(system: LocalProtector): Promise<{ c
     // Uniquement ce répertoire créé par mkdtemp ; jamais des fichiers utilisateur.
     await rm(root, { recursive: true, force: true });
   }
+}
+
+/** Test CI à deux identités réelles : n'accepte que son propre espace public fictif. */
+async function crossProfileRoot(input: string): Promise<string> {
+  if (!process.env.PUBLIC) throw new Error('Espace de test indisponible.');
+  const publicRoot = await realpath(process.env.PUBLIC);
+  const details = await lstat(input);
+  if (!details.isDirectory() || details.isSymbolicLink()) throw new Error('Dossier de test invalide.');
+  const root = await realpath(input);
+  const parent = dirname(root);
+  const sameParent = process.platform === 'win32' ? parent.toLowerCase() === publicRoot.toLowerCase() : parent === publicRoot;
+  if (!sameParent || !/^BOITIER-DPAPI-FICTIF-[0-9a-f]{32}$/.test(basename(root))) throw new Error('Dossier de test non autorisé.');
+  if (await readFile(join(root, 'marqueur-fictif.txt'), 'utf8') !== 'BOITIER-DPAPI-CI-FICTIF-v1') throw new Error('Marqueur de test absent.');
+  return root;
+}
+
+/**
+ * Source ou destination d'un test de profils Windows. Le dossier ne peut être
+ * qu'un répertoire CI fictif dédié. Aucune donnée utilisateur n'est acceptée.
+ */
+export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string): Promise<void> {
+  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Scénario fictif invalide.');
+  const root = await crossProfileRoot(directory);
+  const source = join(root, 'coffres-source-fictifs');
+  const target = join(root, 'coffres-cible-fictifs');
+  const archivePath = join(root, 'archive-fictive.bin');
+  const metadataPath = join(root, 'cle-et-identite-fictives.json');
+  if (stage === 'source') {
+    await mkdir(source); // Jamais de réutilisation ou de remplacement d'une source.
+    const expected = fixture();
+    await writeVaults(source, system, expected);
+    const data = await readVaults(source, system);
+    if (!equal(data, expected)) throw new Error('Source fictive illisible.');
+    const recoveryKey = createRecoveryKey();
+    const archive = sealTestSnapshot(snapshot(data), recoveryKey);
+    await writeFile(archivePath, archive, { flag: 'wx', mode: 0o600 });
+    // Clé aléatoire et identité du laboratoire, jamais les données d'un utilisateur.
+    await writeFile(metadataPath, JSON.stringify({ recoveryKey, identity }), { flag: 'wx', mode: 0o600 });
+    return;
+  }
+  const metadataStat = await lstat(metadataPath);
+  const archiveStat = await lstat(archivePath);
+  if (!metadataStat.isFile() || metadataStat.isSymbolicLink() || metadataStat.size > 1024 || !archiveStat.isFile() || archiveStat.isSymbolicLink() || archiveStat.size > 2 * 1024 * 1024 + 128) throw new Error('Fichier de test invalide.');
+  const metadata: unknown = JSON.parse(await readFile(metadataPath, 'utf8'));
+  if (!metadata || typeof metadata !== 'object') throw new Error('Métadonnées fictives invalides.');
+  const values = metadata as { recoveryKey?: unknown; identity?: unknown };
+  if (typeof values.recoveryKey !== 'string' || typeof values.identity !== 'string' || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(values.identity) || values.identity === identity) throw new Error('Deux identités Windows distinctes sont requises.');
+  const sourceBefore = await inventory(source);
+  const encrypted = await Promise.all(filenames.map((name) => readFile(join(source, name))));
+  if (!encrypted.every((data) => system.unprotect(data) === null)) throw new Error('La copie brute est lisible sous les deux identités.');
+  const archive = await readFile(archivePath);
+  let rejectsWrongKey = false;
+  try { openTestSnapshot(archive, createRecoveryKey()); } catch { rejectsWrongKey = true; }
+  const damaged = Buffer.from(archive); damaged[damaged.length - 1] ^= 1;
+  let rejectsDamage = false;
+  try { openTestSnapshot(damaged, values.recoveryKey); } catch { rejectsDamage = true; }
+  if (!rejectsWrongKey || !rejectsDamage) throw new Error('Authentification fictive en échec.');
+  const data = decodeFakeSnapshot(openTestSnapshot(archive, values.recoveryKey));
+  await mkdir(target); // Cible nouvelle obligatoire : jamais d'écrasement.
+  await writeVaults(target, system, data);
+  if (!equal(await readVaults(target, system), fixture())) throw new Error('Restauration fictive incomplète.');
+  const targetEncrypted = await Promise.all(filenames.map((name) => readFile(join(target, name))));
+  if (targetEncrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre cible fictif non protégé.');
+  if (!equal(sourceBefore, await inventory(source))) throw new Error('Source fictive modifiée.');
 }

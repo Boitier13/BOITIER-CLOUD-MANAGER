@@ -1,0 +1,84 @@
+# Test exclusivement sur runner GitHub hébergé éphémère, jamais sur le PC de l'utilisateur.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$env:PUBLIC) {
+  throw 'Ce test exige un runner GitHub Windows hébergé et jetable.'
+}
+$tag = [Guid]::NewGuid().ToString('N')
+$root = Join-Path $env:PUBLIC "BOITIER-DPAPI-FICTIF-$tag"
+$userName = 'bcm' + $tag.Substring(0, 12)
+$createdUser = $false
+$createdRoot = $false
+$cleanupFailure = $false
+$phase = 'préparation du laboratoire'
+try {
+  if (Test-Path -LiteralPath $root) { throw 'Le dossier de test existe déjà.' }
+  if (Get-LocalUser -Name $userName -ErrorAction SilentlyContinue) { throw 'Le compte de test existe déjà.' }
+  New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+  $createdRoot = $true
+  $bytes = [byte[]]::new(32)
+  [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+  $passwordText = 'A9!' + [Convert]::ToBase64String($bytes)
+  $password = ConvertTo-SecureString $passwordText -AsPlainText -Force
+  $passwordText = $null
+  [Array]::Clear($bytes, 0, $bytes.Length)
+  $phase = 'création du compte fictif'
+  New-LocalUser -Name $userName -Password $password -PasswordNeverExpires -AccountNeverExpires -ErrorAction Stop | Out-Null
+  $createdUser = $true
+  $phase = 'configuration des accès du compte fictif'
+  $localSid = (Get-LocalUser -Name $userName -ErrorAction Stop).SID
+  $members = @(Get-LocalGroupMember -SID 'S-1-5-32-545' -ErrorAction Stop)
+  if (!($members | Where-Object { $_.SID -eq $localSid })) {
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $userName -ErrorAction Stop
+  }
+  $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+  $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetAccessRuleProtection($true, $false)
+  $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+  $propagation = [System.Security.AccessControl.PropagationFlags]::None
+  $allow = [System.Security.AccessControl.AccessControlType]::Allow
+  foreach ($sid in @($currentSid, [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))) {
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', $inherit, $propagation, $allow))
+  }
+  $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($localSid, 'Modify', $inherit, $propagation, $allow))
+  Set-Acl -LiteralPath $root -AclObject $acl
+  $phase = 'préparation des composants isolés'
+  [IO.File]::WriteAllText((Join-Path $root 'marqueur-fictif.txt'), 'BOITIER-DPAPI-CI-FICTIF-v1', [Text.UTF8Encoding]::new($false))
+  Copy-Item -LiteralPath 'node_modules/electron/dist' -Destination (Join-Path $root 'electron') -Recurse
+  Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/dpapi-cross-test.cjs' -Destination (Join-Path $root 'test-fictif.cjs')
+  $exe = Join-Path $root 'electron/electron.exe'
+  $script = Join-Path $root 'test-fictif.cjs'
+  if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $script)) { throw 'Composants de test introuvables.' }
+  $phase = 'test du profil Windows source'
+  $first = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'source', "`"$root`"") -PassThru
+  if (!$first.WaitForExit(60000)) { $first.Kill(); throw 'Test du profil source expiré.' }
+  if ($first.ExitCode -ne 0) { throw "Test du profil source échoué ($($first.ExitCode))." }
+  $phase = 'test du second profil Windows'
+  $credential = [System.Management.Automation.PSCredential]::new(".\$userName", $password)
+  # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
+  $previousTemp = $env:TEMP; $previousTmp = $env:TMP
+  try {
+    $env:TEMP = $root; $env:TMP = $root
+    $second = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'target', "`"$root`"") -Credential $credential -LoadUserProfile -PassThru
+  } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
+  if (!$second.WaitForExit(90000)) { $second.Kill(); throw 'Test du second profil expiré.' }
+  if ($second.ExitCode -ne 0) { throw "Test du second profil échoué ($($second.ExitCode))." }
+  Write-Output 'Deux identités Windows distinctes : coffres bruts refusés, archive fictive restaurée.'
+} catch {
+  # Message contrôlé : ne pas publier de valeur de compte, clé ou mot de passe.
+  Write-Output "::error::Échec de l’étape : $phase"
+  if ($null -ne $first -and $first.HasExited -and $phase -eq 'test du profil Windows source') { Write-Output "::error::Code source : $($first.ExitCode)" }
+  if ($null -ne $second -and $second.HasExited -and $phase -eq 'test du second profil Windows') { Write-Output "::error::Code cible : $($second.ExitCode)" }
+  throw 'Échec du test fictif entre deux profils Windows.'
+} finally {
+  $credential = $null
+  $password = $null
+  if ($createdUser) {
+    try { Remove-LocalUser -Name $userName -ErrorAction Stop }
+    catch { $cleanupFailure = $true; Write-Output '::error::Nettoyage du compte de test Windows échoué.' }
+  }
+  if ($createdRoot) {
+    try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop }
+    catch { $cleanupFailure = $true; Write-Output '::error::Nettoyage du dossier de test Windows échoué.' }
+  }
+  if ($cleanupFailure) { throw 'Nettoyage CI incomplet.' }
+}

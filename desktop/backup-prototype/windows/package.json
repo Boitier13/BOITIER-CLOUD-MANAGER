@@ -12,7 +12,8 @@
     "files": [
       "dist/**/*",
       "package.json",
-      "!dist/dpapi-test.cjs"
+      "!dist/dpapi-test.cjs",
+      "!dist/dpapi-cross-test.cjs"
     ],
     "directories": {
       "output": "release"
