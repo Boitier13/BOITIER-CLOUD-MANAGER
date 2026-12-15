@@ -35,6 +35,31 @@ try {
   await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidA, targetStore));
   await assert.rejects(runFictionalCrossProfileLab('target', root, a, sidB, targetStore));
   await assert.rejects(stat(join(root, 'coffres-cible-fictifs')));
+  // Une archive fictive valide est décodée, puis dégradée en mémoire seulement.
+  // Aucun dossier cible ni réglage cible ne doit être écrit pour chaque anomalie.
+  const sourceDir = join(root, 'coffres-source-fictifs');
+  const sourceSnapshot = async () => Promise.all((await readdir(sourceDir)).sort().map(async name => [name, (await readFile(join(sourceDir, name))).toString('base64')]));
+  const sourceBeforeAnomalies = await sourceSnapshot();
+  const archiveBeforeAnomalies = await readFile(join(root, 'archive-fictive.bin'));
+  const metaBeforeAnomalies = await readFile(join(root, 'cle-et-identite-fictives.json'));
+  let attemptedWrites = 0;
+  const countedTarget = { read: targetStore.read, writeIfEmpty: async value => { attemptedWrites++; return targetStore.writeIfEmpty(value); } };
+  const anomalyNames = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'];
+  for (const anomaly of anomalyNames) {
+    const message = anomaly.startsWith('stolen-') ? /Identifiant fictif modifié par le chargeur/ : anomaly === 'orphan-favorite' ? /Référence fictive sans compte/ : /Association fictive de compte invalide/;
+    await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidB, countedTarget, anomaly), message, anomaly);
+    assert.equal(attemptedWrites, 0, anomaly);
+    assert.equal(await targetStore.read(), null, anomaly);
+    await assert.rejects(stat(join(root, 'coffres-cible-fictifs')), { code: 'ENOENT' });
+    assert.deepEqual(await sourceSnapshot(), sourceBeforeAnomalies, anomaly);
+    assert.deepEqual(await readFile(join(root, 'archive-fictive.bin')), archiveBeforeAnomalies, anomaly);
+    assert.deepEqual(await readFile(join(root, 'cle-et-identite-fictives.json')), metaBeforeAnomalies, anomaly);
+    assert.equal(await sourceStore.read(), fictionalCombinedSourceState(), anomaly);
+  }
+  await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidB, countedTarget, 'non-autorise'), /Scénario fictif invalide/);
+  const invalidStageRoot = await createRoot();
+  await assert.rejects(runFictionalCrossProfileLab('source', invalidStageRoot, a, sidA, sourceStore, 'missing-link'), /Scénario fictif invalide/);
+  await assert.rejects(stat(join(invalidStageRoot, 'coffres-source-fictifs')), { code: 'ENOENT' });
   const occupiedStorage = storage('sentinelle-fictive');
   await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidB, occupiedStorage), /Stockage cible fictif occupé/);
   assert.equal(await occupiedStorage.read(), 'sentinelle-fictive');
@@ -118,6 +143,7 @@ try {
   assert.equal(await readFile(join(occupied, 'coffres-cible-fictifs', 'original-fictif.txt'), 'utf8'), 'intact');
   console.log('✔ Reprise limitée : échec d’écriture, acquittement perdu, répétition et refus sans suppression');
   await assert.rejects(runFictionalCrossProfileLab('source', fakePublic, a, sidA, storage(fictionalCombinedSourceState())));
+  console.log('✔ Deux identités simulées : huit anomalies en mémoire bloquées avant écriture ; source, archive et cible préservées');
   console.log('✔ Deux identités et stockages simulés : coffres et réglages combinés, cibles occupées préservées');
 } finally {
   if (previousPublic === undefined) delete process.env.PUBLIC; else process.env.PUBLIC = previousPublic;

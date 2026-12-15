@@ -118,6 +118,28 @@ try {
         if (await occupiedStore.read() !== sentinel) throw new Error('Sentinelle fictive modifiée.');
         phase = 19;
         if (existsSync(join(root, 'coffres-cible-fictifs'))) throw new Error('Cible fictive créée.');
+        // Même précontrôle que le laboratoire, mais sous la seconde identité
+        // Windows avec le stockage Chromium cible réellement ouvert. L'anomalie
+        // est injectée en mémoire APRES lecture stricte de l'archive fictive.
+        const sourceDir = join(root, 'coffres-source-fictifs');
+        const digestSources = () => {
+          const names = readdirSync(sourceDir).sort();
+          const files = names.map(name => `${name}:${createHash('sha256').update(readFileSync(join(sourceDir, name))).digest('hex')}`);
+          for (const name of ['archive-fictive.bin', 'cle-et-identite-fictives.json']) files.push(`${name}:${createHash('sha256').update(readFileSync(join(root, name))).digest('hex')}`);
+          return files.join(',');
+        };
+        const beforeAnomalies = digestSources();
+        let targetWrites = 0;
+        const countedStore = { read: store.read, writeIfEmpty: async (raw: string) => { targetWrites++; return store.writeIfEmpty(raw); } };
+        const anomalies = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'] as const;
+        for (const [index, anomaly] of anomalies.entries()) {
+          phase = 30 + index;
+          const expected = anomaly.startsWith('stolen-') ? 'Identifiant fictif modifié par le chargeur.' : anomaly === 'orphan-favorite' ? 'Référence fictive sans compte.' : 'Association fictive de compte invalide.';
+          let blocked = false;
+          try { await runFictionalCrossProfileLab('target', root, sys, identity, countedStore, anomaly); }
+          catch (error) { blocked = error instanceof Error && error.message === expected; }
+          if (!blocked || targetWrites !== 0 || await store.read() !== null || await occupiedStore.read() !== sentinel || existsSync(join(root, 'coffres-cible-fictifs')) || digestSources() !== beforeAnomalies) throw new Error('Précontrôle fictif incomplet.');
+        }
         // Échec simulé après les coffres et avant l'écriture du stockage.
         phase = 6;
         const refusedWrite = { read: store.read, writeIfEmpty: async (_raw: string) => false };

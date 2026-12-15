@@ -446,3 +446,22 @@ Les règles du contrôle reproduisent seulement des comportements actuellement
 connus et peuvent devenir obsolètes si le chargeur change. Elles n'acceptent que
 les fixtures inventées de ce laboratoire et ne démontrent pas qu'une sauvegarde
 réelle serait sûre. Aucun compte ni répertoire utilisateur n'est lu ou modifié.
+
+## Contrôle préalable sous deux identités avec Chromium fictif
+
+Le test CI entre deux identités Windows exécute aussi le précontrôle pour huit
+anomalies d'identifiants ou de liens. Pour chaque cas, il déchiffre d'abord
+l'archive fictive valide et strictement reconnue, puis introduit l'anomalie
+**uniquement dans sa copie en mémoire**. Il attend le refus précis avant la
+création des coffres cibles et compte les tentatives d'écriture du stockage
+Chromium cible, qui doit rester vide. Les coffres source, l'archive et les
+métadonnées fictives sont comparés avant/après ; une autre partition déjà occupée
+conserve sa sentinelle fictive. Les processus ultérieurs vérifient la source et
+la reprise fictives comme auparavant.
+
+Ces essais ne produisent pas une archive malformée persistante : ils simulent
+un état incohérent en mémoire après le déchiffrement. Ils utilisent des comptes
+inventés, des profils et deux identités Windows temporaires sur un runner GitHub,
+pas une réinstallation Windows réelle ni les données de l'utilisateur. La
+validation de ce seul jeu de cas ne garantit ni une restauration générale ni
+l'absence de conflit avec une application existante.

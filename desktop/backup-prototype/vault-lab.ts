@@ -21,6 +21,8 @@ export type LabResult = { result: 'success' | 'blocked'; sourceUnchanged: boolea
 const counts = { google: 9, mega: 11, shadow: 4, terabox: 3 };
 const time = '2024-01-01T00:00:00.000Z';
 const filenames = ['google-accounts.enc', 'mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc'];
+const identityAnomalies = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'] as const;
+type FictionalIdentityAnomaly = typeof identityAnomalies[number];
 
 /** Valeurs artificielles impossibles à confondre avec les comptes de l'utilisateur. */
 function fixture(): FakeData {
@@ -240,8 +242,8 @@ async function crossProfileRoot(input: string): Promise<string> {
  * qu'un répertoire CI fictif dédié. Aucune donnée utilisateur n'est acceptée.
  */
 type FictionalLocalStorage = { read: () => Promise<string | null>; writeIfEmpty: (value: string) => Promise<boolean> };
-export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage): Promise<void> {
-  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Scénario fictif invalide.');
+export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage, anomaly: FictionalIdentityAnomaly | 'none' = 'none'): Promise<void> {
+  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || (anomaly !== 'none' && !(identityAnomalies as readonly string[]).includes(anomaly)) || (stage === 'source' && anomaly !== 'none')) throw new Error('Scénario fictif invalide.');
   const root = await crossProfileRoot(directory);
   const source = join(root, 'coffres-source-fictifs');
   const target = join(root, 'coffres-cible-fictifs');
@@ -286,7 +288,10 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   const recovered = decodeCombinedSnapshot(openTestSnapshot(archive, values.recoveryKey));
   const data = recovered.data;
   const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
-  validateFictionalLinks(data, state);
+  // Variante de test appliquée uniquement en mémoire après validation stricte de
+  // l'archive fictive, jamais à une archive ou un stockage utilisateur.
+  if (anomaly !== 'none') applyFictionalIdentityAnomaly(state, anomaly);
+  preflightFictionalCombinedState(data, state);
   if (state.favorites.length !== 4 || state.accounts.length !== 27) throw new Error('Réglages fictifs incomplets.');
   if (await storage.read() !== null) throw new Error('Stockage cible fictif occupé.');
   await mkdir(target); // Cible nouvelle obligatoire : jamais d'écrasement.
@@ -484,7 +489,7 @@ export async function runStrictFictionalVaultLab(system: LocalProtector, scenari
 // Associations inventées : l'identifiant d'interface n'est pas celui du coffre.
 type CombinedState = ReturnType<typeof fictionalLocalState>;
 type LinkedAccount = CombinedState['accounts'][number] & { googleId?: string; megaId?: string; shadowId?: string; teraboxId?: string };
-type CombinedScenario = 'success' | 'missing-link' | 'duplicate-link' | 'fallback-missing' | 'duplicate-app-id' | 'stolen-google-id' | 'stolen-mega-id' | 'provider-mismatch' | 'orphan-favorite' | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
+type CombinedScenario = 'success' | FictionalIdentityAnomaly | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
 
 /** Uniquement l'état synthétique de référence, sans aucune lecture externe. */
 export function fictionalCombinedSourceState(): string {
@@ -513,6 +518,25 @@ function linkedFictionalState(vaultData: FakeData): CombinedState {
   state.downloads = state.downloads.map(d => ({ ...d, accountId: renameIds.get(d.accountId)! }));
   state.explorer.accountId = renameIds.get(state.explorer.accountId)!;
   return state;
+}
+
+/** Dégrade uniquement un état fictif déjà construit, jamais un fichier source. */
+function applyFictionalIdentityAnomaly(state: CombinedState, scenario: FictionalIdentityAnomaly): void {
+  if (scenario === 'missing-link') (state.accounts[0] as LinkedAccount).googleId = 'inconnu-fictif';
+  if (scenario === 'duplicate-link') (state.accounts[1] as LinkedAccount).googleId = (state.accounts[0] as LinkedAccount).googleId;
+  if (scenario === 'fallback-missing') state.accounts[1].id = 'identifiant-inconnu-fictif';
+  if (scenario === 'duplicate-app-id') state.accounts[1].id = state.accounts[0].id;
+  if (scenario === 'stolen-google-id' || scenario === 'stolen-mega-id') {
+    const index = scenario === 'stolen-google-id' ? 0 : 9;
+    const oldId = state.accounts[index].id;
+    const newId = scenario === 'stolen-google-id' ? 'mega-real-ancien-fictif' : 'gdrive-real-ancien-fictif';
+    state.accounts[index].id = newId;
+    state.favorites = state.favorites.map(f => f.accountId === oldId ? { ...f, accountId: newId } : f);
+    state.downloads = state.downloads.map(d => d.accountId === oldId ? { ...d, accountId: newId } : d);
+    if (state.explorer.accountId === oldId) state.explorer.accountId = newId;
+  }
+  if (scenario === 'provider-mismatch') (state.accounts[0] as { source: string }).source = 'mega';
+  if (scenario === 'orphan-favorite') state.favorites[0].accountId = 'compte-inconnu-fictif';
 }
 
 /** Reproduit uniquement la règle actuelle de repli d'identifiant, en laboratoire. */
@@ -605,21 +629,7 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
     await writeVaults(source, from, fixture());
     if (scenario === 'missing-vault') await rm(join(source, filenames[3])); // Seulement un fichier fictif créé ici.
     const state = linkedFictionalState(fixture());
-    if (scenario === 'missing-link') (state.accounts[0] as LinkedAccount).googleId = 'inconnu-fictif';
-    if (scenario === 'duplicate-link') (state.accounts[1] as LinkedAccount).googleId = (state.accounts[0] as LinkedAccount).googleId;
-    if (scenario === 'fallback-missing') state.accounts[1].id = 'identifiant-inconnu-fictif';
-    if (scenario === 'duplicate-app-id') state.accounts[1].id = state.accounts[0].id;
-    if (scenario === 'stolen-google-id' || scenario === 'stolen-mega-id') {
-      const index = scenario === 'stolen-google-id' ? 0 : 9;
-      const oldId = state.accounts[index].id;
-      const newId = scenario === 'stolen-google-id' ? 'mega-real-ancien-fictif' : 'gdrive-real-ancien-fictif';
-      state.accounts[index].id = newId;
-      state.favorites = state.favorites.map(f => f.accountId === oldId ? { ...f, accountId: newId } : f);
-      state.downloads = state.downloads.map(d => d.accountId === oldId ? { ...d, accountId: newId } : d);
-      if (state.explorer.accountId === oldId) state.explorer.accountId = newId;
-    }
-    if (scenario === 'provider-mismatch') (state.accounts[0] as { source: string }).source = 'mega';
-    if (scenario === 'orphan-favorite') state.favorites[0].accountId = 'compte-inconnu-fictif';
+    if ((identityAnomalies as readonly string[]).includes(scenario)) applyFictionalIdentityAnomaly(state, scenario as FictionalIdentityAnomaly);
     const stateBefore = JSON.stringify(state), sourceBefore = await inventory(source);
     if (scenario === 'target-vault-occupied') { await mkdir(target); await writeFile(join(target, 'sentinelle-fictive.txt'), 'a-preserver', { flag: 'wx' }); }
     const targetBefore = scenario === 'target-vault-occupied' ? await inventory(target) : null;
