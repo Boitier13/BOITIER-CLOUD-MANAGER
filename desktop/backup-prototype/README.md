@@ -589,12 +589,17 @@ préservation de l'état cible initial. Ce n'est pas le lancement complet de BOI
 
 Le laboratoire gardé applique lui aussi la préparation à sa cible inventée.
 L'essai Windows à deux identités maintient maintenant aussi le verrou Electron
-du **profil cible fictif** pendant la préparation et la reprise. À chacun des
-deux points, un autre processus coopérant sous la même identité et le même
-profil tente le verrou : il est refusé, sans fermer l'opération ; les empreintes
-des coffres, de l'archive et des métadonnées fictifs restent identiques. Après
-la fin de chaque opération, une nouvelle sonde peut prendre le verrou. Le test
-continue ensuite avec la relecture Chromium et la synchronisation simulée.
+du **profil source fictif** avant la création de l'archive, puis celui du
+**profil cible fictif** pendant la préparation et la reprise. À chacun des trois
+points, un autre processus coopérant sous la même identité et le même profil
+tente le verrou : il est refusé, sans fermer l'opération. Les empreintes des
+coffres fictifs présents restent identiques, ainsi que celles de l'archive et
+des métadonnées lorsqu'elles existent ; côté source aucune archive ni cible
+ne sont créées avant la continuation. Après chaque opération, une nouvelle
+sonde peut prendre le verrou. Le test continue ensuite avec la relecture
+Chromium et la synchronisation simulée. Un test local distinct modifie
+volontairement un coffre source fictif à ce point d'arrêt : la création de
+l'archive est refusée et le fichier modifié n'est pas effacé.
 L'échec des réglages est injecté volontairement : ce n'est pas une coupure
 brutale de Windows.
 
