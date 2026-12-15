@@ -13,8 +13,14 @@ try {
   if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || !process.argv[2]) throw new Error('Runner fictif requis.');
   initialPhase = 21;
   const input = process.argv[2], rootInfo = lstatSync(input), root = realpathSync(input), temp = realpathSync(tmpdir());
-  initialPhase = 22;
-  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink() || dirname(root).toLowerCase() !== temp.toLowerCase() || !/^BOITIER-STORE-FICTIF-[A-Za-z0-9]{6}$/.test(basename(root)) || readFileSync(join(root, 'marqueur.txt'), 'utf8') !== 'BOITIER-STORE-CI-FICTIF-v1') throw new Error('Laboratoire fictif interdit.');
+  initialPhase = 27;
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Dossier fictif interdit.');
+  initialPhase = 28;
+  if (dirname(root).toLowerCase() !== temp.toLowerCase()) throw new Error('Parent fictif interdit.');
+  initialPhase = 29;
+  if (!/^BOITIER-STORE-FICTIF-[A-Za-z0-9]{6}$/.test(basename(root))) throw new Error('Nom fictif interdit.');
+  initialPhase = 30;
+  if (readFileSync(join(root, 'marqueur.txt'), 'utf8') !== 'BOITIER-STORE-CI-FICTIF-v1') throw new Error('Marqueur fictif interdit.');
   initialPhase = 23;
   const profile = join(root, 'profil-fictif'), page = join(root, 'page-fictive.html');
   mkdirSync(profile);
