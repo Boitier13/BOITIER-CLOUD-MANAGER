@@ -881,3 +881,28 @@ ses propres processus, sans détection générale des applications installées n
 capture VSS. L'archive et la clé fictives restent des fixtures CI, pas un
 protocole de stockage des secrets réels. Aucune donnée utilisateur n'est lue.
 [CI Windows 49664756944](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49664756944).
+
+## Copie partielle des coffres et nouvelle tentative fictive
+
+Dans le scénario Windows à deux identités, un processus dédié copie maintenant
+un seul coffre fictif, puis sort volontairement avec le code 74 avant de copier
+les trois autres. La sortie intervient **entre deux fichiers**, pas au milieu
+d'une écriture ni lors d'une panne électrique. Le profil Chromium copié et le
+coffre partiel se trouvent dans le dossier fictif à ACL restreinte.
+
+Un nouveau processus tente explicitement de produire une archive à partir de
+cette copie partielle : la lecture stricte refuse le coffre manquant et aucune
+nouvelle archive n'est publiée. Le fichier déjà copié est conservé et son
+empreinte est vérifiée ; une sonde sous la seconde identité non administratrice
+ne peut pas le lire. Une copie complète séparée est ensuite créée sans remplacer
+la copie partielle. Le parcours continue avec l'interruption de lecture simulée,
+la reprise, l'archive créée depuis la copie complète et la reconstitution des
+27 comptes et quatre favoris fictifs sous l'autre identité. La source et la
+copie partielle restent inchangées dans les contrôles effectués ; tout le
+laboratoire de CI est supprimé à la fin.
+
+Cet essai n'établit pas la sécurité d'une reprise après coupure de courant,
+la détection de tous les processus, ni la possibilité de récupérer des sessions
+réelles. Il ne lit aucune installation utilisateur. Les copies du laboratoire
+ne sont pas chiffrées par l'ACL et la seconde identité n'est que l'une des
+identités testées. [CI Windows 49669206318](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49669206318).
