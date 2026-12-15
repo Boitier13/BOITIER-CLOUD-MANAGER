@@ -827,3 +827,30 @@ L'absence de correspondance ne prouve ni que BOITIER est fermé ni qu'aucun
 programme n'écrit ses fichiers. Le code de cette expérience est indépendant du
 parcours de capture et n'est pas livré dans le portable fictif.
 [CI Windows 49658676495](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49658676495).
+
+## Restrictions Windows sur une copie fictive interrompue
+
+La CI Windows crée deux identités locales distinctes et un dossier temporaire
+réservé à l'expérience. Avant d'y écrire le fichier de réglages inventé, elle
+coupe l'héritage des permissions du sous-dossier et accorde l'accès à l'identité
+source, à SYSTEM et aux administrateurs. La seconde identité est vérifiée non
+administratrice. Un témoin accessible confirme qu'elle peut bien lire dans la
+partie publique du laboratoire ; elle ne peut toutefois pas lister le dossier
+privé avant la copie ni lire le fichier inventé après sa création.
+
+Un processus fictif écrit ce fichier et termine avec un code d'erreur sans le
+nettoyer. Le test vérifie que la copie reste lisible par l'identité source et
+que la seconde identité ne peut toujours ni lister le dossier ni lire le
+fichier. Le laboratoire et le compte Windows fictif sont ensuite supprimés par
+le nettoyage de CI. La sortie est volontairement simulée : ce n'est ni un
+arrêt forcé du système ni une panne électrique.
+
+Cette ACL limite les accès testés, mais **ne chiffre pas** le contenu et ne
+protège pas contre l'identité source, SYSTEM, un administrateur ou un programme
+qui possède leurs droits. Une copie peut rester sur disque après interruption ;
+sa suppression ne prouve pas son effacement physique, notamment sur SSD,
+sauvegardes ou supports synchronisés. L'essai est séparé de la copie Chromium et
+n'est pas intégré au portable ; il ne valide pas les permissions, héritages ou
+comportements de tous les systèmes de fichiers. Il reste à concevoir une
+stratégie de données temporaires et de reprise adaptée avant toute utilisation
+réelle. [CI Windows 49661661217](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49661661217).
