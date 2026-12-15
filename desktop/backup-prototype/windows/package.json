@@ -15,6 +15,7 @@
       "!dist/dpapi-test.cjs",
       "!dist/settings-test.cjs",
       "!dist/instance-test.cjs",
+      "!dist/boot-lock-test.cjs",
       "!dist/dpapi-cross-test.cjs",
       "!dist/startup-renderer-test.js"
     ],

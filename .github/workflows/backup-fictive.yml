@@ -14,6 +14,12 @@ on:
       - 'desktop/test/backup-guarded.mjs'
       - 'desktop/test/backup-mockup.mjs'
       - 'desktop/test/backup-instance-ci.mjs'
+      - 'desktop/test/backup-boot-lock-ci.mjs'
+      - 'desktop/test/backup-boot-lock.mjs'
+      - 'desktop/boot.ts'
+      - 'desktop/main.ts'
+      - 'desktop/log.ts'
+      - 'desktop/paths.ts'
       - 'src/store.tsx'
       - 'desktop/test/backup-dpapi-cross.mjs'
       - '.github/workflows/backup-fictive.yml'
@@ -53,6 +59,8 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Test réglages fictifs échoué ($($process.ExitCode))" }
       - name: Tester les instances Electron fictives sans toucher à BOITIER
         run: node desktop/test/backup-instance-ci.mjs
+      - name: Tester le démarrage BOITIER isolé et les chemins fictifs
+        run: node desktop/test/backup-boot-lock-ci.mjs
       - name: Tester deux profils Windows distincts avec des comptes fictifs
         shell: pwsh
         run: ./desktop/backup-prototype/windows/cross-profile-ci.ps1
