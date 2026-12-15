@@ -906,3 +906,26 @@ la détection de tous les processus, ni la possibilité de récupérer des sessi
 réelles. Il ne lit aucune installation utilisateur. Les copies du laboratoire
 ne sont pas chiffrées par l'ACL et la seconde identité n'est que l'une des
 identités testées. [CI Windows 49669206318](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49669206318).
+
+## Coffre fictif tronqué pendant une copie simulée
+
+Le scénario Windows ajoute une autre préparation distincte : trois coffres
+fictifs complets et la première moitié du coffre Google fictif protégé par
+DPAPI. Cette moitié est écrite volontairement puis le processus sort avec le
+code 75 ; c'est une **troncature simulée**, pas une coupure réelle au milieu
+d'une écriture. La seconde identité Windows non administratrice ne peut pas
+lire le fichier tronqué dans le dossier à ACL restreinte.
+
+La tentative de construire une archive depuis cette préparation est refusée
+par le lecteur strict lorsque le coffre tronqué ne peut être déchiffré. Les
+empreintes des quatre fichiers tronqués/préservés et celles de la source sont
+vérifiées ; aucune archive n'est publiée à cette étape. La préparation partielle
+et la préparation tronquée restent en place pendant qu'une troisième copie
+complète séparée est utilisée pour la suite. Le scénario vérifie ensuite la
+reconstitution des 27 comptes et quatre favoris fictifs sous l'autre identité.
+Le laboratoire jetable est nettoyé en fin de CI.
+
+L'expérience couvre cette troncature précise, pas toutes les corruptions ni une
+panne système, et ne prouve pas la cohérence ou la protection de données
+réelles. La restriction d'accès ne chiffre pas les fichiers. Aucun compte ni
+fichier utilisateur n'a été consulté. [CI Windows 49671645877](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49671645877).
