@@ -168,6 +168,8 @@ try {
   if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie.' }
   Test-PrivateCopyAccess 'liste'
   Test-PrivateCopyAccess 'coffre'
+  if (!(Test-Path -LiteralPath (Join-Path $private 'electron-copie-fictif/Local Storage/leveldb/CURRENT'))) { throw 'Stockage Chromium fictif absent.' }
+  Test-PrivateCopyAccess 'stockage'
   $copyScript = Join-Path $root 'lecture-copie-fictive.cjs'
   $phase = 'interruption simulee de lecture de la copie fictive'
   $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'interruption-fictive') -PassThru
@@ -177,6 +179,7 @@ try {
   if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee apres interruption.' }
   Test-PrivateCopyAccess 'liste'
   Test-PrivateCopyAccess 'coffre'
+  Test-PrivateCopyAccess 'stockage'
   $phase = 'lecture isolee et archive apres fermeture fictive'
   $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"") -PassThru
   if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Lecture copie fictive expiree.' }
@@ -190,6 +193,7 @@ try {
   Move-Item -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin') -Destination (Join-Path $root 'archive-fictive.bin')
   Move-Item -LiteralPath (Join-Path $root 'cle-apres-fermeture.json') -Destination (Join-Path $root 'cle-et-identite-fictives.json')
   Test-PrivateCopyAccess 'coffre'
+  Test-PrivateCopyAccess 'stockage'
   $phase = 'test du second profil Windows'
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
   $previousTemp = $env:TEMP; $previousTmp = $env:TMP

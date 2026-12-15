@@ -13,8 +13,9 @@ try {
     try { [IO.Directory]::GetFiles($private) | Out-Null; exit 10 }
     catch { if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception.InnerException -is [UnauthorizedAccessException]) { exit 0 }; exit 11 }
   }
-  if ($Mode -eq 'coffre') {
-    try { [IO.File]::ReadAllBytes((Join-Path $private 'coffres-copie-fictifs/google-accounts.enc')) | Out-Null; exit 12 }
+  if ($Mode -eq 'coffre' -or $Mode -eq 'stockage') {
+    $relative = if ($Mode -eq 'coffre') { 'coffres-copie-fictifs/google-accounts.enc' } else { 'electron-copie-fictif/Local Storage/leveldb/CURRENT' }
+    try { [IO.File]::ReadAllBytes((Join-Path $private $relative)) | Out-Null; exit 12 }
     catch { if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception.InnerException -is [UnauthorizedAccessException]) { exit 0 }; exit 13 }
   }
   exit 24
