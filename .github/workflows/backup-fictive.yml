@@ -69,6 +69,9 @@ jobs:
       - name: Tester deux profils Windows distincts avec des comptes fictifs
         shell: pwsh
         run: ./desktop/backup-prototype/windows/cross-profile-ci.ps1
+      - name: Tester la protection Windows des copies fictives interrompues
+        shell: pwsh
+        run: ./desktop/backup-prototype/windows/private-copy-ci.ps1
       - name: Construire la démonstration portable indépendante
         run: npx electron-builder --projectDir desktop/backup-prototype/windows --win portable --x64 --publish never
       - name: Tester Electron réellement sur Windows
