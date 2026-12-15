@@ -319,6 +319,8 @@ const config = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
 assert.equal(config.build.appId, 'com.boitier.essaisauvegardefictive');
 assert.equal(config.build.win.target[0].target, 'portable');
 assert.ok(config.build.files.includes('!dist/dpapi-cross-test.cjs'));
+assert.ok(config.build.files.includes('!dist/closed-copy-test.cjs'));
+assert.ok((await stat(new URL('dist/closed-copy-test.cjs', root))).isFile());
 assert.ok(config.build.files.includes('!dist/settings-test.cjs'));
 assert.ok(config.build.files.includes('!dist/instance-test.cjs'));
 assert.ok(config.build.files.includes('!dist/boot-lock-test.cjs'));

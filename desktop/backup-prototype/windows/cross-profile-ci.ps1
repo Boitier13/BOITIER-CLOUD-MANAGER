@@ -10,7 +10,7 @@ $createdUser = $false
 $createdRoot = $false
 $cleanupFailure = $false
 $phase = 'préparation du laboratoire'
-$first = $null; $second = $null; $resume = $null
+$first = $null; $second = $null; $resume = $null; $copyProcess = $null
 # Uniquement les marqueurs du dossier fictif créé ci-dessous.
 function Wait-FictionalMarker([string]$name, $process) {
   $deadline = [DateTime]::UtcNow.AddSeconds(75)
@@ -111,6 +111,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $root 'marqueur-fictif.txt'), 'BOITIER-DPAPI-CI-FICTIF-v1', [Text.UTF8Encoding]::new($false))
   Copy-Item -LiteralPath 'node_modules/electron/dist' -Destination (Join-Path $root 'electron') -Recurse
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/dpapi-cross-test.cjs' -Destination (Join-Path $root 'test-fictif.cjs')
+  Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/closed-copy-test.cjs' -Destination (Join-Path $root 'lecture-copie-fictive.cjs')
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/startup-renderer-test.js' -Destination (Join-Path $root 'test-demarrage-fictif.js')
   $exe = Join-Path $root 'electron/electron.exe'
   $script = Join-Path $root 'test-fictif.cjs'
@@ -122,6 +123,35 @@ try {
   if ($first.ExitCode -ne 0) { throw "Test du profil source échoué ($($first.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-source.ok'))) { throw 'Vérification source inachevée.' }
   Invoke-FictionalProbe 'probe-free' 'source'
+  $phase = 'copie apres fermeture normale de Chromium fictif'
+  # Uniquement les deux repertoires fictifs crees par le processus source.
+  function Get-ClosedSourceDigest {
+    $records = @()
+    foreach ($folder in @('electron-source-fictif', 'coffres-source-fictifs')) {
+      $path = Join-Path $root $folder
+      foreach ($file in @(Get-ChildItem -LiteralPath $path -File -Force -Recurse | Sort-Object FullName)) {
+        $records += ($file.FullName.Substring($root.Length) + ':' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)
+      }
+    }
+    return ($records -join '|')
+  }
+  $closedBefore = Get-ClosedSourceDigest
+  Copy-Item -LiteralPath (Join-Path $root 'electron-source-fictif') -Destination (Join-Path $root 'electron-copie-fictif') -Recurse -ErrorAction Stop
+  Copy-Item -LiteralPath (Join-Path $root 'coffres-source-fictifs') -Destination (Join-Path $root 'coffres-copie-fictifs') -Recurse -ErrorAction Stop
+  if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie.' }
+  $phase = 'lecture isolee et archive apres fermeture fictive'
+  $copyScript = Join-Path $root 'lecture-copie-fictive.cjs'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"") -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Lecture copie fictive expiree.' }
+  if ($copyProcess.ExitCode -ne 0) { throw "Lecture copie fictive echouee ($($copyProcess.ExitCode))." }
+  if (!(Test-Path -LiteralPath (Join-Path $root 'verification-copie-fermee.ok'))) { throw 'Lecture de copie fictive incomplete.' }
+  if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee par la lecture de copie.' }
+  # La cible utilise maintenant l'archive issue des copies, pas celle qui a ete
+  # produite pendant que le premier profil Chromium etait encore ouvert.
+  Move-Item -LiteralPath (Join-Path $root 'archive-fictive.bin') -Destination (Join-Path $root 'archive-avant-fermeture.bin')
+  Move-Item -LiteralPath (Join-Path $root 'cle-et-identite-fictives.json') -Destination (Join-Path $root 'cle-avant-fermeture.json')
+  Move-Item -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin') -Destination (Join-Path $root 'archive-fictive.bin')
+  Move-Item -LiteralPath (Join-Path $root 'cle-apres-fermeture.json') -Destination (Join-Path $root 'cle-et-identite-fictives.json')
   $phase = 'test du second profil Windows'
   $credential = [System.Management.Automation.PSCredential]::new(".\$userName", $password)
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
@@ -170,7 +200,7 @@ try {
   throw 'Échec du test fictif entre deux profils Windows.'
 } finally {
   # Seulement les processus fictifs créés par ce script sur le runner jetable.
-  foreach ($process in @($first, $second, $resume)) {
+  foreach ($process in @($first, $second, $resume, $copyProcess)) {
     if ($null -ne $process) { $process.Refresh(); if (!$process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null } }
   }
   $credential = $null

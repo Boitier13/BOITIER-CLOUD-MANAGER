@@ -17,6 +17,7 @@
       "!dist/instance-test.cjs",
       "!dist/boot-lock-test.cjs",
       "!dist/dpapi-cross-test.cjs",
+      "!dist/closed-copy-test.cjs",
       "!dist/startup-renderer-test.js"
     ],
     "directories": {

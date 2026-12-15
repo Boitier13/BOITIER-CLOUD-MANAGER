@@ -280,7 +280,8 @@ try {
       // Une sortie Electron prématurée de code zéro ne suffit pas à valider le test.
       writeFileSync(join(root, `verification-${stage}.ok`), 'OK-FICTIF', { flag: 'wx' });
       if (needsLock) app.releaseSingleInstanceLock();
-      app.exit(0);
+      // La source doit terminer normalement Chromium avant la copie isolée.
+      if (stage === 'source') app.quit(); else app.exit(0);
     } catch (error) {
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       // Codes bornés : jamais de chemin, identifiant ou secret dans le journal.

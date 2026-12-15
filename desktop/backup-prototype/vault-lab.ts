@@ -237,6 +237,27 @@ async function crossProfileRoot(input: string): Promise<string> {
   return root;
 }
 
+/** Reconstitue uniquement les fixtures depuis une copie fermée créée par la CI. */
+export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null): Promise<void> {
+  if (!/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Identité fictive invalide.');
+  const root = await crossProfileRoot(directory);
+  const copy = join(root, 'coffres-copie-fictifs');
+  const info = await lstat(copy);
+  const actual = await realpath(copy);
+  if (!info.isDirectory() || info.isSymbolicLink() || dirname(actual).toLowerCase() !== root.toLowerCase()) throw new Error('Copie fictive interdite.');
+  const before = await inventory(copy);
+  const data = await readExactFictionalVaultFiles(copy, system);
+  if (!equal(data, fixture()) || raw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Copie fictive invalide.');
+  const local = JSON.parse(raw) as CombinedState;
+  preflightFictionalCombinedState(data, local);
+  const key = createRecoveryKey();
+  const archive = sealTestSnapshot(combinedSnapshot(data, local), key);
+  const checked = verifyFictionalCombinedDemo(openTestSnapshot(archive, key));
+  if (checked.count !== 27 || checked.favoritesCount !== 4 || !equal(before, await inventory(copy))) throw new Error('Contrôle fictif échoué.');
+  await writeFile(join(root, 'archive-apres-fermeture.bin'), archive, { flag: 'wx', mode: 0o600 });
+  await writeFile(join(root, 'cle-apres-fermeture.json'), JSON.stringify({ recoveryKey: key, identity }), { flag: 'wx', mode: 0o600 });
+}
+
 /**
  * Source ou destination d'un test de profils Windows. Le dossier ne peut être
  * qu'un répertoire CI fictif dédié. Aucune donnée utilisateur n'est acceptée.

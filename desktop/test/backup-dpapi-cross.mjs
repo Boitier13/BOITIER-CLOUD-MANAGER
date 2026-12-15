@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runFictionalCrossProfileLab, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
-import { createRecoveryKey } from '../backup-prototype/memory.ts';
+import { runFictionalCrossProfileLab, archiveFictionalClosedCopy, verifyFictionalCombinedDemo, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
+import { createRecoveryKey, openTestSnapshot } from '../backup-prototype/memory.ts';
 
 function system() {
   const key = randomBytes(32);
@@ -38,6 +38,18 @@ try {
     await assert.rejects(stat(join(root, 'coffres-cible-fictifs')), { code: 'ENOENT' });
   });
   assert.equal(sourceCheckpoints, 1);
+  await cp(join(root, 'coffres-source-fictifs'), join(root, 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
+  await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, 'réglages-étrangers'), /Copie fictive invalide/);
+  await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
+  await assert.rejects(archiveFictionalClosedCopy(root, b, sidA, fictionalCombinedSourceState()));
+  await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
+  await archiveFictionalClosedCopy(root, a, sidA, fictionalCombinedSourceState());
+  const closedMeta = JSON.parse(await readFile(join(root, 'cle-apres-fermeture.json'), 'utf8'));
+  assert.equal(closedMeta.identity, sidA);
+  const closedArchive = await readFile(join(root, 'archive-apres-fermeture.bin'));
+  assert.deepEqual(verifyFictionalCombinedDemo(openTestSnapshot(closedArchive, closedMeta.recoveryKey)), { count: 27, favoritesCount: 4 });
+  await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, fictionalCombinedSourceState()), { code: 'EEXIST' });
+  assert.deepEqual(await readFile(join(root, 'archive-apres-fermeture.bin')), closedArchive);
   const before = await readFile(join(root, 'coffres-source-fictifs', 'google-accounts.enc'));
   await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidA, targetStore));
   await assert.rejects(runFictionalCrossProfileLab('target', root, a, sidB, targetStore));
