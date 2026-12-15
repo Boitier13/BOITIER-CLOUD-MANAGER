@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { FICTIONAL_STORAGE_KEY, fictionalLocalState, sealFictionalLocalState, openFictionalLocalState } from '../backup-prototype/settings-lab.ts';
-import { runFictionalCombinedLab } from '../backup-prototype/vault-lab.ts';
+import { fictionalCombinedSourceState, runFictionalCombinedLab } from '../backup-prototype/vault-lab.ts';
 import { createRecoveryKey, openTestSnapshot, sealTestSnapshot } from '../backup-prototype/memory.ts';
 
 const fixture = fictionalLocalState(), raw = JSON.stringify(fixture);
@@ -78,13 +78,39 @@ assert.equal(combinedLoaded.settings.theme, 'light');
 assert.equal(combinedLoaded.settings.downloadFolder, '');
 assert.equal(combinedLoaded.downloads.find(x => x.id === 'transfert-actif-fictif').status, 'error');
 const readRealAccountId = module.exports.__fictionalTestRealAccountId;
-for (const account of combinedLoaded.accounts) {
+const combinedSource = JSON.parse(fictionalCombinedSourceState());
+assert.deepEqual(combinedLoaded.accounts.map(a => a.id), combinedSource.accounts.map(a => a.id));
+assert.deepEqual(combinedLoaded.favorites, combinedSource.favorites);
+assert.equal(combinedLoaded.accounts[0].email, combinedLoaded.accounts[9].email);
+for (const [i, account] of combinedLoaded.accounts.entries()) {
   const actualId = readRealAccountId(account);
-  assert.equal(account.id, `${account.provider}-real-${actualId}`);
+  const original = combinedSource.accounts[i];
+  assert.equal(actualId, readRealAccountId(original));
   assert.ok(actualId.includes('fictif') || /^terabox-1000[0-2]$/.test(actualId));
+  if ([0, 9, 20, 24].includes(i)) assert.match(account.id, /^ancien-identifiant-fictif-/);
+  if ([1, 10, 21, 25].includes(i)) assert.equal(account.id, actualId);
 }
 assert.deepEqual(combinedLoaded.favorites.map(f => combinedLoaded.accounts.find(a => a.id === f.accountId).provider), ['gdrive', 'mega', 'shadow', 'terabox']);
-for (const scenario of ['missing-link', 'duplicate-link', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure']) {
+// Un état fictif incohérent permet d'observer le vrai chargeur, sans y toucher :
+// une normalisation peut changer l'identifiant et écarter le favori non réécrit.
+const stolen = JSON.parse(combined.restoredState);
+const previousId = stolen.accounts[0].id;
+const stolenId = `mega-real-identifiant-vole-fictif`;
+stolen.accounts[0].id = stolenId;
+stolen.favorites = stolen.favorites.map(f => f.accountId === previousId ? { ...f, accountId: stolenId } : f);
+stored = JSON.stringify(stolen);
+const normalized = load();
+assert.equal(normalized.accounts.length, 27);
+assert.equal(normalized.accounts[0].id, `gdrive-real-${stolen.accounts[0].googleId}`);
+assert.equal(normalized.favorites.length, 3);
+assert.ok(!normalized.favorites.some(f => f.accountId === stolenId));
+// Un doublon d'identifiant applicatif peut quant à lui faire perdre un compte.
+const duplicateId = JSON.parse(combined.restoredState);
+duplicateId.accounts[1].id = duplicateId.accounts[0].id;
+stored = JSON.stringify(duplicateId);
+assert.equal(load().accounts.length, 26);
+
+for (const scenario of ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure']) {
   const blocked = await runFictionalCombinedLab(scenario);
   assert.equal(blocked.result, 'blocked', scenario);
   assert.equal(blocked.sourceUnchanged, true, scenario);
@@ -93,6 +119,6 @@ for (const scenario of ['missing-link', 'duplicate-link', 'provider-mismatch', '
   assert.equal(blocked.matchedFavorites, 0, scenario);
 }
 await assert.rejects(runFictionalCombinedLab('../source-utilisateur'));
-console.log('✔ Archive combinée : 27 coffres et états fictifs associés, quatre favoris conservés et erreurs bloquées');
+console.log('✔ Archive combinée : 27 comptes fictifs, identifiants conservés malgré variantes et adresse partagée, erreurs bloquées');
 console.log('✔ Réglages fictifs et références : archive chiffrée, cible occupée refusée, ancien chemin remis au dossier système');
-console.log('✔ Chargeur BOITIER actuel : 27 comptes fictifs, favoris dépendants des identifiants, transfert actif interrompu');
+console.log('✔ Chargeur BOITIER actuel : 27 comptes fictifs ; normalisation et doublon fictifs peuvent perdre des références');

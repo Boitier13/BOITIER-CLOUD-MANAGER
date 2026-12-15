@@ -403,3 +403,24 @@ altérée dans un dossier temporaire, puis vérifie que la copie et l'original d
 laboratoire sont inchangés. L'état affiché distingue la création en mémoire de
 l'enregistrement effectif et efface l'ancien résultat lorsque celui-ci réussit.
 Aucun fichier utilisateur n'est impliqué dans ces essais automatisés.
+
+## Variantes d'identifiants fictifs et chargeur actuel
+
+Le laboratoire combiné utilise désormais plusieurs variantes inventées pour
+chaque fournisseur : un identifiant d'interface sans préfixe reconstruit et un
+compte sans champ d'identifiant fournisseur distinct, où le repli utilise
+l'identifiant de l'interface. Deux comptes de fournisseurs différents reçoivent
+intentionnellement la même adresse inventée. Les 27 correspondances sont établies
+par fournisseur et identifiant, pas par adresse. Les références et identifiants
+sont comparés avant/après ; les doublons et liens inconnus sont refusés. Le test
+Windows à deux identités et sa reprise utilisent aussi ce jeu fictif.
+
+Le vrai chargeur actuel est compilé et exécuté en mémoire sur ces seules valeurs
+fictives. Des essais distincts injectent un identifiant incohérent : le chargeur
+peut le normaliser sans modifier la référence d'un favori, qui est alors écarté.
+Un doublon d'identifiant fictif fait aussi disparaître un compte au chargement.
+Ce sont des cas provoqués en laboratoire, pas un diagnostic des comptes de
+l'utilisateur. Avant une migration réelle, il faudra traiter explicitement ces
+cas et bien d'autres, sans modifier ni supprimer de données à l'aveugle. Le
+laboratoire reste strictement limité à ses valeurs inventées et ne fournit pas de
+lecteur général des comptes réels.

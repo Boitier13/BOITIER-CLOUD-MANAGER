@@ -138,6 +138,12 @@ try {
         if (!restored || digest() !== before) throw new Error('Coffres fictifs modifiés.');
         const data = JSON.parse(restored) as { accounts: unknown[]; favorites: unknown[]; settings: { downloadFolder: string; theme: string } };
         if (data.accounts.length !== 27 || data.favorites.length !== 4 || data.settings.downloadFolder !== '' || data.settings.theme !== 'light') throw new Error('Réglages fictifs incomplets.');
+        // Les identifiants non préfixés et ceux sans champ fournisseur distinct
+        // doivent rester strictement les mêmes après le changement d'identité.
+        const source = JSON.parse(fictionalCombinedSourceState()) as { accounts: Array<{ id: string; email: string }>; favorites: unknown[] };
+        const accounts = data.accounts as Array<{ id: string; email: string }>;
+        if (accounts.some((a, i) => a.id !== source.accounts[i].id) || JSON.stringify(data.favorites) !== JSON.stringify(source.favorites) || accounts[0].email !== accounts[9].email) throw new Error('Identifiants fictifs modifiés.');
+
         phase = 21;
         if (await resumeFictionalCrossProfileLab(root, sys, identity, store) !== 'already-complete' || digest() !== before || await store.read() !== restored) throw new Error('Reprise fictive non idempotente.');
         let repeatedBlocked = false;

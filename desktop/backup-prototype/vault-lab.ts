@@ -484,7 +484,7 @@ export async function runStrictFictionalVaultLab(system: LocalProtector, scenari
 // Associations inventées : l'identifiant d'interface n'est pas celui du coffre.
 type CombinedState = ReturnType<typeof fictionalLocalState>;
 type LinkedAccount = CombinedState['accounts'][number] & { googleId?: string; megaId?: string; shadowId?: string; teraboxId?: string };
-type CombinedScenario = 'success' | 'missing-link' | 'duplicate-link' | 'provider-mismatch' | 'orphan-favorite' | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
+type CombinedScenario = 'success' | 'missing-link' | 'duplicate-link' | 'fallback-missing' | 'duplicate-app-id' | 'provider-mismatch' | 'orphan-favorite' | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
 
 /** Uniquement l'état synthétique de référence, sans aucune lecture externe. */
 export function fictionalCombinedSourceState(): string {
@@ -498,14 +498,30 @@ function linkedFictionalState(vaultData: FakeData): CombinedState {
   state.accounts = state.accounts.map((account, i) => {
     const id = list[i].id;
     const field = account.provider === 'gdrive' ? 'googleId' : account.provider === 'mega' ? 'megaId' : account.provider === 'shadow' ? 'shadowId' : 'teraboxId';
-    const nextId = `${account.provider}-real-${id}`;
+    // Certains anciens identifiants d'interface ne suivent aucun préfixe ;
+    // d'autres comptes n'ont pas de champ fournisseur séparé et utilisent id.
+    // Ces variantes sont inventées, pas déduites des comptes de l'utilisateur.
+    const preservedId = [0, 9, 20, 24].includes(i);
+    const fallbackId = [1, 10, 21, 25].includes(i);
+    const nextId = preservedId ? `ancien-identifiant-fictif-${account.provider}-${i}`
+      : fallbackId ? id : `${account.provider}-real-${id}`;
     renameIds.set(account.id, nextId);
-    return { ...account, id: nextId, [field]: id };
+    const email = (i === 0 || i === 9) ? 'adresse-partagee-fictive@example.invalid' : account.email;
+    return fallbackId ? { ...account, id: nextId, email } : { ...account, id: nextId, email, [field]: id };
   });
   state.favorites = state.favorites.map(f => ({ ...f, accountId: renameIds.get(f.accountId)! }));
   state.downloads = state.downloads.map(d => ({ ...d, accountId: renameIds.get(d.accountId)! }));
   state.explorer.accountId = renameIds.get(state.explorer.accountId)!;
   return state;
+}
+
+/** Reproduit uniquement la règle actuelle de repli d'identifiant, en laboratoire. */
+function fictionalProviderId(account: LinkedAccount): string {
+  if (account.provider === 'gdrive') return account.googleId ?? account.id;
+  if (account.provider === 'mega') return account.megaId ?? account.id;
+  if (account.provider === 'shadow') return account.shadowId ?? account.id;
+  if (account.provider === 'terabox') return account.teraboxId ?? account.id;
+  return '';
 }
 
 /** Association stricte par fournisseur et identifiant, jamais par adresse e-mail. */
@@ -521,7 +537,7 @@ function validateFictionalLinks(data: FakeData, state: CombinedState): void {
   for (const base of state.accounts) {
     const account = base as LinkedAccount;
     const p = account.provider;
-    const id = p === 'gdrive' ? account.googleId : p === 'mega' ? account.megaId : p === 'shadow' ? account.shadowId : account.teraboxId;
+    const id = fictionalProviderId(account);
     const source = p === 'gdrive' ? 'google' : p;
     if (!Object.hasOwn(byProvider, p) || account.source !== source || !id || !byProvider[p].has(id) || appIds.has(account.id) || used.has(`${p}:${id}`)) throw new Error('Association fictive de compte invalide.');
     appIds.add(account.id); used.add(`${p}:${id}`);
@@ -535,10 +551,8 @@ function combinedSnapshot(data: FakeData, state: CombinedState): TestSnapshot {
   const entries = originals.accounts.map((item) => {
     const appAccount = state.accounts.find((a) => {
       const account = a as LinkedAccount;
-      return (item.provider === 'google' && account.provider === 'gdrive' && account.googleId === item.id)
-        || (item.provider === 'mega' && account.provider === 'mega' && account.megaId === item.id)
-        || (item.provider === 'shadow' && account.provider === 'shadow' && account.shadowId === item.id)
-        || (item.provider === 'terabox' && account.provider === 'terabox' && account.teraboxId === item.id);
+      const providerMatches = (item.provider === 'google' ? account.provider === 'gdrive' : account.provider === item.provider);
+      return providerMatches && fictionalProviderId(account) === item.id;
     });
     if (!appAccount) throw new Error('Association fictive absente.');
     return { ...item, credential: JSON.stringify({ vault: JSON.parse(item.credential), app: appAccount }) };
@@ -566,7 +580,7 @@ function decodeCombinedSnapshot(opened: TestSnapshot): { data: FakeData; state: 
 export async function runFictionalCombinedLab(scenario: CombinedScenario = 'success', system?: LocalProtector): Promise<{
   result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; counts: typeof counts; matchedFavorites: number; restoredState: string | null;
 }> {
-  const allowed: CombinedScenario[] = ['success', 'missing-link', 'duplicate-link', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'];
+  const allowed: CombinedScenario[] = ['success', 'missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'];
   if (!allowed.includes(scenario)) throw new Error('Scénario fictif interdit.');
   const root = await mkdtemp(join(tmpdir(), 'boitier-combine-fictif-'));
   const source = join(root, 'source'), staging = join(root, 'preparation'), target = join(root, 'cible');
@@ -578,6 +592,8 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
     const state = linkedFictionalState(fixture());
     if (scenario === 'missing-link') (state.accounts[0] as LinkedAccount).googleId = 'inconnu-fictif';
     if (scenario === 'duplicate-link') (state.accounts[1] as LinkedAccount).googleId = (state.accounts[0] as LinkedAccount).googleId;
+    if (scenario === 'fallback-missing') state.accounts[1].id = 'identifiant-inconnu-fictif';
+    if (scenario === 'duplicate-app-id') state.accounts[1].id = state.accounts[0].id;
     if (scenario === 'provider-mismatch') (state.accounts[0] as { source: string }).source = 'mega';
     if (scenario === 'orphan-favorite') state.favorites[0].accountId = 'compte-inconnu-fictif';
     const stateBefore = JSON.stringify(state), sourceBefore = await inventory(source);
