@@ -763,3 +763,41 @@ pas encore le parcours complet utilisable sur l'installation réelle.
 
 Tests locaux et [CI Windows 49652835416](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49652835416)
 réussis ; aucun accès à l'installation ou aux comptes de l'utilisateur.
+
+## Après fermeture fictive : copies Chromium et coffres DPAPI réunies
+
+L'essai CI à deux identités Windows comporte désormais un passage supplémentaire
+après la création des données source fictives. Le processus Electron source
+vide son stockage, ferme ses fenêtres et demande une sortie normale ; la CI
+attend sa fin avant de copier son profil Chromium et les quatre coffres protégés
+par `safeStorage`/DPAPI vers des dossiers fictifs séparés. Les empreintes des
+fichiers source sont contrôlées avant et après copie et lecture de la copie.
+
+Un nouveau processus Electron, sous l'identité Windows source, utilise uniquement
+le profil copié et la même page locale fictive, avec réseau bloqué. Il relit le
+`localStorage` de cette copie et déchiffre les copies des quatre coffres. Les
+fixtures attendues et les liens sont vérifiés, puis une archive combinée est
+créée à partir de ces copies. C'est cette archive **créée après fermeture** qui
+alimente la suite du scénario à deux identités : mauvais déchiffrement des
+coffres bruts sous l'autre identité, préparation de cible, reprise après échec
+de réglages injecté, relecture et démarrage du vrai StoreProvider sur une autre
+partition fictive. Les 27 identifiants, quatre favoris et réglages sont vérifiés
+selon les contrôles de ce scénario.
+
+Les essais locaux refusent aussi une copie dont les réglages ne sont pas la
+fixture attendue, une clé système incorrecte et une archive déjà présente.
+Le nouveau composant Electron de lecture de copie est réservé à la CI et exclu
+du portable. Les données, clés et profils de cet essai sont synthétiques ;
+l'archive et sa clé fictive sont stockées dans le répertoire jetable de CI,
+ce qui ne constitue pas une politique de stockage pour des secrets réels.
+
+**Portée limitée :** la CI pilote et attend elle-même le processus fictif ;
+elle ne recherche pas les instances de BOITIER de l'utilisateur, ne garantit
+pas l'absence de redémarrage ou d'autre écrivain, et ne prend pas de capture
+VSS. Les contrôles d'empreinte ne garantissent pas une photographie atomique.
+Aucun échec forcé de Windows ni coupure électrique n'est testé ici. Les copies
+Chromium peuvent être modifiées par Electron et peuvent contenir des données
+sensibles sur une installation réelle : leur protection et leur nettoyage après
+interruption restent à concevoir et vérifier avant tout essai réel. Ce résultat
+ne garantit pas non plus la validité future des sessions auprès des fournisseurs.
+[CI Windows 49656657743](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49656657743).
