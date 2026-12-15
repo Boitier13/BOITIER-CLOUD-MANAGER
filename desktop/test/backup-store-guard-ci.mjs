@@ -18,6 +18,7 @@ try {
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('exit', (code, signal) => { clearTimeout(timer); resolveExit({ code, signal }); });
   });
+  if (result.code !== 0 || result.signal !== null) console.log(`::error::Code du scénario fictif : ${Number.isInteger(result.code) ? result.code : 'interrompu'}`);
   assert.deepEqual(result, { code: 0, signal: null });
   assert.equal(await readFile(join(root, 'verification-store.ok'), 'utf8'), 'OK-FICTIF');
   console.log('✔ Chromium fictif : le vrai Store réécrit l’état invalide sans contrôle ; garde de fixture bloque sans écriture');
