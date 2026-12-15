@@ -615,6 +615,40 @@ function decodeCombinedSnapshot(opened: TestSnapshot): { data: FakeData; state: 
   return { data, state };
 }
 
+/** Vérifie exclusivement l'archive combinée exacte des fixtures du laboratoire. */
+export function verifyFictionalCombinedDemo(opened: TestSnapshot): { count: number; favoritesCount: number } {
+  const recovered = decodeCombinedSnapshot(opened);
+  return { count: recovered.state.accounts.length, favoritesCount: recovered.state.favorites.length };
+}
+
+/**
+ * Démonstration utilisateur : construit les quatre coffres fictifs dans un
+ * nouveau dossier temporaire, les relit puis produit une archive combinée en
+ * mémoire. Aucun chemin ou donnée ne provient de l'utilisateur.
+ */
+export async function createFictionalCombinedDemo(system: LocalProtector): Promise<{ key: string; archive: string }> {
+  const root = await mkdtemp(join(tmpdir(), 'BOITIER-COFFRES-DEMO-FICTIFS-'));
+  const source = join(root, 'coffres');
+  try {
+    await mkdir(source);
+    await writeVaults(source, system, fixture());
+    const before = await inventory(source);
+    const data = await readExactFictionalVaultFiles(source, system);
+    const bytes = await Promise.all(filenames.map(name => readFile(join(source, name))));
+    if (bytes.some(value => value.includes(Buffer.from('fictif')))) throw new Error('Protection fictive indisponible.');
+    const state = linkedFictionalState(data);
+    preflightFictionalCombinedState(data, state);
+    const key = createRecoveryKey();
+    const archive = sealTestSnapshot(combinedSnapshot(data, state), key);
+    const checked = verifyFictionalCombinedDemo(openTestSnapshot(archive, key));
+    if (checked.count !== 27 || checked.favoritesCount !== 4 || !equal(before, await inventory(source))) throw new Error('Vérification fictive impossible.');
+    return { key, archive: archive.toString('base64') };
+  } finally {
+    // Ne supprime que le répertoire temporaire créé pour cet essai.
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 /** Scénario fermé, seul un dossier temporaire créé par le test est manipulé. */
 export async function runFictionalCombinedLab(scenario: CombinedScenario = 'success', system?: LocalProtector): Promise<{
   result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; counts: typeof counts; matchedFavorites: number; restoredState: string | null; blockedAt: string | null; targetPrepareStarted: boolean; preparationExists: boolean;

@@ -44,9 +44,9 @@ document.getElementById('create').addEventListener('click', () => void run(async
     const demo = await window.fictif.create();
     setKeyVisible(false);
     key.value = demo.key; archive = demo.archive;
-    message(result, 'Essai chiffré créé en mémoire : 27 comptes et 4 favoris fictifs. Cette action n’a créé aucun fichier.', 'success');
+    message(result, 'Essai chiffré créé en mémoire depuis quatre coffres fictifs : 27 comptes et 4 favoris inventés. Aucun fichier de sauvegarde enregistré par cette action.', 'success');
     message(saveResult, ''); message(readResult, '');
-  } catch { message(result, 'La création de l’essai fictif a échoué.', 'error'); }
+  } catch { message(result, 'Création de l’essai fictif impossible : chiffrement local ou dossier temporaire indisponible.', 'error'); }
 }));
 document.getElementById('verify').addEventListener('click', () => void run(async () => {
   if (!archive || !key.value.trim()) { message(result, 'Crée d’abord un essai et conserve sa clé fictive.', 'error'); return; }

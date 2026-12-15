@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile, stat, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createFictionalCombinedDemo } from '../backup-prototype/vault-lab.ts';
 import { writeFictionalFile, verifyFictionalFile } from '../backup-prototype/files.ts';
 import { runInNewContext } from 'node:vm';
 import { createRequire } from 'node:module';
@@ -9,13 +11,45 @@ import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { createDemo, fakeSnapshot, verifyDemo } from '../backup-prototype/demo.ts';
 import { localFileKey } from '../backup-prototype/windows/url-policy.ts';
-import { createRecoveryKey, sealTestSnapshot } from '../backup-prototype/memory.ts';
+import { createRecoveryKey, openTestSnapshot, sealTestSnapshot } from '../backup-prototype/memory.ts';
 
 assert.equal(localFileKey('file:///C:/TEMP/Nsabc.TMP/app/INDEX.HTML', true), localFileKey('file:///c:/temp/nsabc.tmp/app/index.html', true));
 assert.notEqual(localFileKey('file:///C:/TEMP/OTHER/app/index.html', true), localFileKey('file:///c:/temp/nsabc.tmp/app/index.html', true));
 assert.equal(localFileKey('https://example.org/index.html', true), null);
 assert.equal(localFileKey('file:///C:/temp/index.html?query=1', true), null);
 assert.equal(localFileKey('file:///C:/temp/index.html#fragment', true), null);
+// Clé système simulée pour les essais locaux ; Electron Windows utilise DPAPI.
+const simulatedKey = randomBytes(32);
+const testSystem = {
+  protect(text) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', simulatedKey, iv); return Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]); },
+  unprotect(bytes) { try { const d = createDecipheriv('aes-256-gcm', simulatedKey, bytes.subarray(0, 12)); d.setAuthTag(bytes.subarray(-16)); return Buffer.concat([d.update(bytes.subarray(12, -16)), d.final()]).toString('utf8'); } catch { return null; } },
+};
+// Contrôle la suppression normale du seul dossier temporaire créé, y compris
+// lorsqu'un chiffrement fictif échoue au milieu de la préparation.
+const isolatedTemp = await mkdtemp(join(tmpdir(), 'boitier-demo-temp-test-'));
+const oldTemps = Object.fromEntries(['TEMP', 'TMP', 'TMPDIR'].map(name => [name, process.env[name]]));
+let combinedDemo;
+try {
+  for (const name of Object.keys(oldTemps)) process.env[name] = isolatedTemp;
+  combinedDemo = await createFictionalCombinedDemo(testSystem);
+  assert.deepEqual(await readdir(isolatedTemp), []);
+  let operations = 0;
+  const failingSystem = { protect: text => ++operations === 3 ? null : testSystem.protect(text), unprotect: testSystem.unprotect };
+  await assert.rejects(createFictionalCombinedDemo(failingSystem));
+  assert.ok(operations >= 3);
+  assert.deepEqual(await readdir(isolatedTemp), []);
+} finally {
+  for (const [name, value] of Object.entries(oldTemps)) {
+    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
+  await rm(isolatedTemp, { recursive: true, force: true });
+}
+assert.deepEqual(verifyDemo(combinedDemo.key, combinedDemo.archive), { count: 27, favoritesCount: 4 });
+assert.equal(Buffer.from(combinedDemo.archive, 'base64').includes(Buffer.from('fictif')), false);
+const alteredCombined = openTestSnapshot(Buffer.from(combinedDemo.archive, 'base64'), combinedDemo.key);
+alteredCombined.accounts[0].label = 'autre-donnee-inventee';
+assert.throws(() => verifyDemo(combinedDemo.key, sealTestSnapshot(alteredCombined, combinedDemo.key).toString('base64')));
+await assert.rejects(createFictionalCombinedDemo({ protect: () => null, unprotect: () => null }));
 const demo = createDemo();
 assert.deepEqual(verifyDemo(demo.key, demo.archive), { count: 27, favoritesCount: 4 });
 const previous = { version: 1, accounts: [['google', 9], ['mega', 11], ['shadow', 4], ['terabox', 3]].flatMap(([provider, count]) => Array.from({ length: count }, (_, i) => ({ provider, id: `fictif-${provider}-${i + 1}`, label: `Compte fictif ${i + 1}`, credential: `donnee-fictive-${provider}-${i + 1}` }))), settings: { theme: 'dark', textScale: 1.1, downloadFolder: '', organizeDownloads: true } };
@@ -49,7 +83,7 @@ try {
   await mkdir(forbidden); await mkdir(output);
   let file;
   let calls = 0;
-  const bridge = { create: async () => { calls++; return createDemo(); }, verify: async (key, archive) => {
+  const bridge = { create: async () => { calls++; return createFictionalCombinedDemo(testSystem); }, verify: async (key, archive) => {
     try { return { ok: true, ...verifyDemo(key, archive) }; } catch { return { ok: false }; }
   }, saveFile: async (key, archive) => {
     const saved = await writeFictionalFile(output, key, archive, [forbidden]);
@@ -64,7 +98,7 @@ try {
     d.window.fictif = bridge; d.window.eval(renderer); return d;
   };
   const waitFor = async predicate => {
-    for (let i = 0; i < 100 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let i = 0; i < 1000 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(predicate(), 'action de l’interface fictive expirée');
   };
   const dom = makeDom(), doc = dom.window.document, id = name => doc.getElementById(name);
@@ -86,7 +120,7 @@ try {
   id('app-closed').click();
   id('create').click();
   await waitFor(() => /créé en mémoire/.test(id('result').textContent));
-  assert.match(id('result').textContent, /Cette action n’a créé aucun fichier/);
+  assert.match(id('result').textContent, /Aucun fichier de sauvegarde enregistré par cette action/);
   const savedKey = id('key').value;
   assert.ok(savedKey);
   assert.equal(id('key').type, 'password');
@@ -134,6 +168,13 @@ try {
   doc2.getElementById('read-file').click();
   await waitFor(() => /27 comptes fictifs relus.*0 favoris fictifs.*ancien fichier sans favoris/.test(doc2.getElementById('read-result').textContent));
   assert.deepEqual(await readFile(file), legacyBefore);
+  const previousFile = await writeFictionalFile(output, demo.key, demo.archive, [forbidden]);
+  file = join(output, previousFile.name);
+  const previousBytes = await readFile(file);
+  doc2.getElementById('key').value = demo.key;
+  doc2.getElementById('read-file').click();
+  await waitFor(() => /27 comptes fictifs relus.*4 favoris fictifs vérifiés/.test(doc2.getElementById('read-result').textContent));
+  assert.deepEqual(await readFile(file), previousBytes);
   reopened.window.close();
 } finally { await rm(testDir, { recursive: true, force: true }); }
 
@@ -148,6 +189,7 @@ let openHandler;
 let navigateHandler;
 let loaded;
 const electron = {
+  safeStorage: { isEncryptionAvailable: () => true, encryptString: testSystem.protect, decryptString: bytes => { const plain = testSystem.unprotect(bytes); if (plain === null) throw new Error('Erreur fictive'); return plain; } },
   dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
   app: { getPath: () => '/FAUX-APPDATA', setName() {}, setPath: (name, path) => paths.push([name, path]), disableHardwareAcceleration() {}, whenReady: async () => {}, on() {}, quit() {} },
   session: { defaultSession: { webRequest: { onBeforeRequest: (f) => { beforeRequest = f; } }, setPermissionRequestHandler: (f) => { permission = f; } } },
@@ -165,7 +207,7 @@ const mockRequire = (name) => {
   return realRequire(name);
 };
 const fakeDir = resolve('fake-prototype-window', 'dist');
-runInNewContext(bundle, { require: mockRequire, __dirname: fakeDir, Buffer, console, process, URL });
+runInNewContext(bundle, { require: mockRequire, __dirname: fakeDir, Buffer, console, process, URL, performance, setTimeout, clearTimeout });
 await new Promise((resolve) => setImmediate(resolve));
 assert.deepEqual(paths, [['userData', '/FAUX-PROFIL-ISOLE'], ['sessionData', '/FAUX-PROFIL-ISOLE']]);
 assert.equal(windowOptions.webPreferences.nodeIntegration, false);
@@ -185,7 +227,10 @@ let prevented = false;
 navigateHandler({ preventDefault: () => { prevented = true; } });
 assert.equal(prevented, true);
 assert.throws(() => handlers.get('fictif:create')({ sender: { id: 8 } }));
-const viaIpc = handlers.get('fictif:create')({ sender: { id: 7 } });
+electron.safeStorage.isEncryptionAvailable = () => false;
+assert.throws(() => handlers.get('fictif:create')({ sender: { id: 7 } }), /Chiffrement local indisponible/);
+electron.safeStorage.isEncryptionAvailable = () => true;
+const viaIpc = await handlers.get('fictif:create')({ sender: { id: 7 } });
 assert.equal(handlers.get('fictif:verify')({ sender: { id: 7 } }, viaIpc.key, viaIpc.archive).count, 27);
 assert.throws(() => handlers.get('fictif:verify')({ sender: { id: 8 } }, viaIpc.key, viaIpc.archive));
 await assert.rejects(handlers.get('fictif:save-file')({ sender: { id: 8 } }, viaIpc.key, viaIpc.archive));
@@ -200,4 +245,5 @@ assert.ok(config.build.files.includes('!dist/settings-test.cjs'));
 assert.ok(config.build.files.includes('!dist/instance-test.cjs'));
 assert.ok(config.build.files.includes('!dist/dpapi-test.cjs'), 'le test CI ne fait pas partie de la démonstration utilisateur');
 for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/index.html', 'dist/style.css', 'dist/renderer.js', 'dist/dpapi-test.cjs', 'dist/dpapi-cross-test.cjs', 'dist/settings-test.cjs', 'dist/instance-test.cjs']) assert.ok((await stat(new URL(file, root))).isFile());
-console.log('✔ Essai isolé : 27 comptes fictifs, interface, profil séparé, réseau bloqué et aucune restauration réelle');
+simulatedKey.fill(0);
+console.log('✔ Essai isolé : archive des quatre coffres fictifs, anciens fichiers acceptés, interface et réseau bloqué');

@@ -60,8 +60,10 @@ sont rejetés avant écriture de la cible. Les fichiers sources et leurs copies 
 secours sont comparés avant et après. Seul le répertoire temporaire créé par le
 test est supprimé à la fin.
 
-Ce laboratoire n'est pas raccordé à la fenêtre de démonstration. Il ne vérifie
-ni les sessions chez les fournisseurs, ni DPAPI, ni toutes les options réelles,
+Ce scénario autonome reste distinct de la fenêtre de démonstration. La fenêtre
+réutilise maintenant les mêmes classes pour construire ses propres coffres
+inventés temporaires, sans accéder à l'application réelle. Ce laboratoire ne vérifie
+ni les sessions chez les fournisseurs, ni toutes les options réelles,
 ni une restauration atomique sur les vrais coffres. Il n'accepte aucun chemin
 ou contenu utilisateur et ne constitue pas une sauvegarde utilisable en pratique.
 
@@ -363,10 +365,10 @@ déjà isolées. L'état ouvert/fermé est toujours **simulé** dans l'interface
 il bloque les boutons localement mais ne détecte ni ne verrouille BOITIER. Le
 parcours Electron sous verrou du laboratoire reste un test CI distinct.
 
-Le nouveau fichier de cet essai contient un jeu fixe de 27 comptes, quelques
-réglages et quatre favoris inventés. Chaque favori référence un compte fictif
-existant et la validation compare le contenu au jeu exact prévu. Le choix du
-contenu reste indisponible.
+Le fichier actuel de cet essai contient les exemples strictement inventés des
+quatre coffres, de 27 comptes, des réglages et de quatre favoris. Chaque favori
+référence un compte fictif existant et la validation compare le contenu au jeu
+exact prévu. Le choix du contenu reste indisponible.
 Google Drive est affiché comme indisponible et aucun service cloud n'est
 contacté. Une clé fictive aléatoire apparaît à chaque création ; le fichier
 chiffré n'est écrit qu'après choix d'un dossier et la clé doit être conservée
@@ -378,12 +380,11 @@ réelles ; une synchronisation du dossier choisi peut copier le fichier.
 
 ## Compatibilité du fichier fictif précédent
 
-Le nouveau format version 2 inclut quatre favoris fictifs, chacun relié à l'un
-des comptes inventés. Il est chiffré et vérifié avec les mêmes mécanismes que
-l'essai précédent. La nouvelle version accepte aussi le format version 1 exact,
+L'ancien format simple version 2 inclut quatre favoris fictifs, chacun relié à
+l'un des comptes inventés. Le prototype actuel accepte ce format ainsi que
+le format version 1 exact,
 créé par l'ancien prototype : elle affiche zéro favori et n'ajoute ni ne modifie
-rien dans le fichier existant. L'ancienne application ne sait pas lire le nouveau
-format version 2. Créer un nouvel essai produit une nouvelle clé fictive : la clé
+rien dans le fichier existant. Les anciennes versions ne savent pas lire le nouvel essai combiné. Créer un nouvel essai produit une nouvelle clé fictive : la clé
 de l'ancien fichier doit être conservée séparément si l'on souhaite le relire.
 Ces fichiers et la clé sont uniquement des données de test ; ce n'est pas une
 restauration ni une compatibilité garantie avec les données réelles de BOITIER.
@@ -465,3 +466,26 @@ inventés, des profils et deux identités Windows temporaires sur un runner GitH
 pas une réinstallation Windows réelle ni les données de l'utilisateur. La
 validation de ce seul jeu de cas ne garantit ni une restauration générale ni
 l'absence de conflit avec une application existante.
+
+
+## Archive combinée dans la fenêtre fictive
+
+La version 0.1.3 de la fenêtre crée quatre coffres **inventés** dans un nouveau
+répertoire temporaire isolé avec `safeStorage` (DPAPI sous Windows), relit ces
+coffres, associe les 27 comptes et réglages fictifs, puis construit et vérifie
+l'archive combinée chiffrée en mémoire. Le répertoire de travail est normalement
+supprimé après l'opération, y compris en cas d'erreur gérée. Une interruption
+brutale peut laisser des fichiers temporaires fictifs ; Windows peut conserver
+d'autres traces techniques. Aucun chemin ou contenu de compte n'est fourni par
+l'utilisateur. Le fichier final `.bcmtest` n'est créé que si l'utilisateur
+choisit un dossier, et il ne remplace jamais un fichier existant.
+
+La vérification n'accepte que les trois jeux fictifs exacts : les deux anciens
+formats simples ou l'archive combinée de laboratoire. Les anciens fichiers
+restent lisibles avec leur clé respective, sans conversion ni modification ;
+les versions antérieures de la fenêtre ne lisent pas le nouveau format combiné.
+La fenêtre vérifie le contenu mais ne restaure rien. Elle ne lit pas le vrai
+stockage Chromium, ne teste pas deux identités Windows et son bouton ouvert/fermé
+ne vérifie ni ne verrouille BOITIER. Le parcours complet à deux identités reste
+un essai CI distinct. Aucun fournisseur n'est contacté et la version n'est pas
+une solution de sauvegarde utilisable pour des comptes ou réglages réels.

@@ -1,11 +1,12 @@
-/** Application d'essai indépendante : ne charge aucun module de BOITIER. */
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+/** Application d'essai indépendante : accès aux seuls coffres et données fictifs. */
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from 'electron';
 import { mkdtempSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDemo, fakeLegacySnapshot, verifyDemo } from '../demo.ts';
+import { createFictionalCombinedDemo } from '../vault-lab.ts';
 import { createRecoveryKey, sealTestSnapshot } from '../memory.ts';
 import { verifyFictionalFile, writeFictionalFile } from '../files.ts';
 import { localFileKey } from './url-policy.ts';
@@ -42,7 +43,11 @@ void app.whenReady().then(() => {
   const fromWindow = (senderId: number) => !win.isDestroyed() && win.webContents.id === senderId;
   ipcMain.handle('fictif:create', (event) => {
     if (!fromWindow(event.sender.id)) throw new Error('Accès refusé.');
-    return createDemo();
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement local indisponible pour les coffres fictifs.');
+    return createFictionalCombinedDemo({
+      protect: plain => safeStorage.encryptString(plain),
+      unprotect: cipher => { try { return safeStorage.decryptString(cipher); } catch { return null; } },
+    });
   });
   ipcMain.handle('fictif:verify', (event, key: unknown, archive: unknown) => {
     if (!fromWindow(event.sender.id)) throw new Error('Accès refusé.');
@@ -96,7 +101,7 @@ void app.whenReady().then(() => {
           const blocked = get('create').disabled;
           get('app-closed').click();
           get('create').click();
-          for (let i = 0; i < 100 && !get('key').value; i++) await new Promise(resolve => setTimeout(resolve, 50));
+          for (let i = 0; i < 600 && !get('key').value; i++) await new Promise(resolve => setTimeout(resolve, 50));
           const uiCreated = !!get('key').value && get('key').type === 'password' && get('result').textContent.includes('créé en mémoire');
           get('verify').click();
           for (let i = 0; i < 100 && !get('result').textContent.includes('27 comptes fictifs vérifiés'); i++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -107,10 +112,17 @@ void app.whenReady().then(() => {
         if (ok !== true) { app.exit(3); return; }
         const smokeDir = await mkdtemp(join(tmpdir(), 'BOITIER-ESSAI-FICHIER-CI-'));
         try {
-          const sample = createDemo();
+          const sample = await createFictionalCombinedDemo({
+            protect: plain => safeStorage.encryptString(plain),
+            unprotect: cipher => { try { return safeStorage.decryptString(cipher); } catch { return null; } },
+          });
           const saved = await writeFictionalFile(smokeDir, sample.key, sample.archive, forbiddenRoots);
           const checked = await verifyFictionalFile(join(smokeDir, saved.name), sample.key, forbiddenRoots);
           if (checked.count !== 27 || checked.favoritesCount !== 4) { app.exit(10); return; }
+          const previousSample = createDemo();
+          const previous = await writeFictionalFile(smokeDir, previousSample.key, previousSample.archive, forbiddenRoots);
+          const previousResult = await verifyFictionalFile(join(smokeDir, previous.name), previousSample.key, forbiddenRoots);
+          if (previousResult.count !== 27 || previousResult.favoritesCount !== 4) { app.exit(13); return; }
           // Compatibilité avec un fichier fictif issu du prototype précédent.
           const legacyKey = createRecoveryKey();
           const legacyArchive = sealTestSnapshot(fakeLegacySnapshot(), legacyKey).toString('base64');

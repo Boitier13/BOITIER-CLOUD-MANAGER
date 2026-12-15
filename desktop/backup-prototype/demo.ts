@@ -1,5 +1,6 @@
 /** Scénario entièrement inventé : aucune lecture, écriture ou connexion cloud. */
 import { createRecoveryKey, openTestSnapshot, sealTestSnapshot, type TestSnapshot } from './memory.ts';
+import { verifyFictionalCombinedDemo } from './vault-lab.ts';
 
 const counts = [['google', 9], ['mega', 11], ['shadow', 4], ['terabox', 3]] as const;
 export function fakeLegacySnapshot(): TestSnapshot {
@@ -11,7 +12,7 @@ export function fakeLegacySnapshot(): TestSnapshot {
     settings: { theme: 'dark', textScale: 1.1, downloadFolder: '', organizeDownloads: true },
   };
 }
-// Le jeu version 1 reste lisible, mais tous les nouveaux essais sont version 2.
+// Anciens fichiers simples : ces deux jeux restent lisibles.
 export function fakeSnapshot(): TestSnapshot {
   const previous = fakeLegacySnapshot();
   return {
@@ -31,6 +32,8 @@ export function verifyDemo(key: unknown, archive: unknown): { count: number; fav
   const result = openTestSnapshot(bytes, key);
   // Même une archive valide ne peut introduire de vrais comptes dans cet essai.
   const expected = result.version === 1 ? fakeLegacySnapshot() : fakeSnapshot();
-  if (JSON.stringify(result) !== JSON.stringify(expected)) throw new Error('Seules les données fictives de cet essai sont acceptées.');
-  return { count: result.accounts.length, favoritesCount: result.version === 2 ? result.favorites.length : 0 };
+  if (JSON.stringify(result) === JSON.stringify(expected)) return { count: result.accounts.length, favoritesCount: result.version === 2 ? result.favorites.length : 0 };
+  // Accepte uniquement le jeu combiné exact ; aucune donnée externe ou réelle.
+  try { return verifyFictionalCombinedDemo(result); }
+  catch { throw new Error('Seules les données fictives de cet essai sont acceptées.'); }
 }
