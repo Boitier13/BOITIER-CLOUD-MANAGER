@@ -584,8 +584,8 @@ Chromium fictive avec le vrai `StoreProvider`. Les informations Google viennent
 de la fixture correspondant au coffre cible strictement vérifié ; le pont est
 simulé et le réseau bloqué. Après synchronisation et écriture différée, les 27
 identifiants applicatifs, les quatre favoris et les associations Google sont
-vérifiés, ainsi que la préservation de l'état cible initial. Ce n'est pas le
-lancement complet de BOITIER ni un test des fournisseurs.
+vérifiés, puis relus après fermeture et réouverture de la copie, ainsi que la
+préservation de l'état cible initial. Ce n'est pas le lancement complet de BOITIER ni un test des fournisseurs.
 
 Le laboratoire gardé applique lui aussi la préparation à sa cible inventée.
 L'essai Windows distinct teste le verrou Electron contre des participants

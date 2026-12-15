@@ -225,6 +225,14 @@ try {
           for (const info of infos) if (actual.accounts.filter(a => a.provider === 'gdrive' && a.googleId === info.accountId).length !== 1) throw new Error('Identité fictive incorrecte.');
         }
         await startupSession.flushStorageData();
+        // Fermer puis rouvrir la partition copiée : contrôler aussi la
+        // persistance réelle après synchronisation, pas seulement la mémoire.
+        const syncedRaw = await startupStore.read();
+        if (!syncedRaw) throw new Error('État synchronisé fictif absent.');
+        startupWindow.destroy();
+        const reopenedStartup = await createWindow(startupSession);
+        const reopenedStore = adapter(reopenedStartup, startupSession);
+        if (await reopenedStore.read() !== syncedRaw) throw new Error('Relecture synchronisée fictive échouée.');
         if (digest() !== before || await store.read() !== restored) throw new Error('Cible fictive modifiée pendant le démarrage.');
       }
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
