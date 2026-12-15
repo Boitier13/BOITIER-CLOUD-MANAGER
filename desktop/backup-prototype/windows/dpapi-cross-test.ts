@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fictionalCombinedSourceState, runFictionalCrossProfileLab, resumeFictionalCrossProfileLab, verifyFictionalCrossProfileTarget } from '../vault-lab.ts';
+import { fictionalCombinedSourceState, fictionalGoogleStartupAccounts, prepareFictionalGoogleStartup, runFictionalCrossProfileLab, resumeFictionalCrossProfileLab, verifyFictionalCrossProfileTarget } from '../vault-lab.ts';
 import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
 import { localFileKey } from './url-policy.ts';
 
@@ -158,6 +158,9 @@ try {
         if (await resumeFictionalCrossProfileLab(root, sys, identity, store) !== 'restored') throw new Error('Reprise fictive non réalisée.');
         const restored = await store.read();
         if (!restored || digest() !== before) throw new Error('Coffres fictifs modifiés.');
+        const expectedState = JSON.parse(prepareFictionalGoogleStartup()) as { settings: { downloadFolder: string } };
+        expectedState.settings.downloadFolder = '';
+        if (restored !== JSON.stringify(expectedState)) throw new Error('Préparation fictive différente.');
         const data = JSON.parse(restored) as { accounts: unknown[]; favorites: unknown[]; settings: { downloadFolder: string; theme: string } };
         if (data.accounts.length !== 27 || data.favorites.length !== 4 || data.settings.downloadFolder !== '' || data.settings.theme !== 'light') throw new Error('Réglages fictifs incomplets.');
         // Les identifiants non préfixés et ceux sans champ fournisseur distinct
@@ -181,6 +184,48 @@ try {
         window = await createWindow(ses);
         store = adapter(window, ses);
         if (await store.read() !== restored) throw new Error('Relecture cible fictive échouée.');
+        // Une copie du stockage cible vérifié est démarrée dans une autre
+        // partition Chromium, jamais dans le stockage reconstitué lui-même.
+        // Le pont Google est un objet local inventé ; aucune connexion réseau.
+        phase = 23;
+        await verifyFictionalCrossProfileTarget(root, sys, identity, store);
+        const startupSession = session.fromPartition('persist:demarrage-copie-fictive');
+        configure(startupSession);
+        const startupWindow = await createWindow(startupSession);
+        const startupStore = adapter(startupWindow, startupSession);
+        if (!await startupStore.writeIfEmpty(restored)) throw new Error('Copie de démarrage fictive occupée.');
+        const infos = fictionalGoogleStartupAccounts();
+        await startupWindow.webContents.executeJavaScript(`window.__infosGoogleFictifs = ${JSON.stringify(infos)};`);
+        const startupCodePath = join(root, 'test-demarrage-fictif.js');
+        const startupInfo = lstatSync(startupCodePath);
+        if (!startupInfo.isFile() || startupInfo.isSymbolicLink() || startupInfo.size <= 0 || startupInfo.size > 5 * 1024 * 1024) throw new Error('Composant fictif invalide.');
+        await startupWindow.webContents.executeJavaScript(readFileSync(startupCodePath, 'utf8'));
+        const result: unknown = await startupWindow.webContents.executeJavaScript(`(async () => {
+          const deadline = Date.now() + 15000;
+          while (Date.now() < deadline) {
+            const state = window.__etatFictif;
+            const text = localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)});
+            let saved = null; try { saved = JSON.parse(text); } catch {}
+            if (window.__appelsFictifs > 0 && state && state.accounts[0]?.email === window.__infosGoogleFictifs[0].email && saved && saved.accounts[0]?.email === window.__infosGoogleFictifs[0].email) {
+              let blocked = false; try { await fetch('https://example.invalid/'); } catch { blocked = true; }
+              return { state, saved, calls: window.__appelsFictifs, blocked };
+            }
+            await new Promise(resolve => setTimeout(resolve, 30));
+          }
+          return null;
+        })()`);
+        type StartupAccount = { id: string; provider: string; googleId?: string };
+        type StartupState = { accounts: StartupAccount[]; favorites: unknown[]; settings: unknown; downloads: Array<{ id: string; status: string }> };
+        const observed = result as { state?: StartupState; saved?: StartupState; calls?: number; blocked?: boolean } | null;
+        const expected = JSON.parse(restored) as StartupState;
+        if (!observed?.state || !observed.saved || !observed.calls || !observed.blocked) throw new Error('Démarrage fictif incomplet.');
+        for (const actual of [observed.state, observed.saved]) {
+          if (actual.accounts.length !== 27 || JSON.stringify(actual.accounts.map(a => a.id)) !== JSON.stringify(expected.accounts.map(a => a.id)) || JSON.stringify(actual.favorites) !== JSON.stringify(expected.favorites) || JSON.stringify(actual.settings) !== JSON.stringify(expected.settings)) throw new Error('Associations fictives perdues.');
+          if (actual.downloads.find(d => d.id === 'transfert-actif-fictif')?.status !== 'error') throw new Error('Transfert fictif non interrompu.');
+          for (const info of infos) if (actual.accounts.filter(a => a.provider === 'gdrive' && a.googleId === info.accountId).length !== 1) throw new Error('Identité fictive incorrecte.');
+        }
+        await startupSession.flushStorageData();
+        if (digest() !== before || await store.read() !== restored) throw new Error('Cible fictive modifiée pendant le démarrage.');
       }
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       // Une sortie Electron prématurée de code zéro ne suffit pas à valider le test.

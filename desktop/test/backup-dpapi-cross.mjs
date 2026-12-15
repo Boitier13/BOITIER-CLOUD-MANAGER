@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runFictionalCrossProfileLab, fictionalCombinedSourceState, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
+import { runFictionalCrossProfileLab, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
 import { createRecoveryKey } from '../backup-prototype/memory.ts';
 
 function system() {
@@ -69,6 +69,11 @@ try {
   assert.equal(recovered.accounts.length, 27);
   assert.equal(recovered.favorites.length, 4);
   assert.equal(recovered.settings.downloadFolder, '');
+  const expected = JSON.parse(prepareFictionalGoogleStartup());
+  expected.settings.downloadFolder = '';
+  assert.deepEqual(recovered, expected);
+  assert.equal(recovered.accounts[1].googleId, recovered.accounts[1].id);
+  assert.equal(JSON.parse(fictionalCombinedSourceState()).accounts[1].googleId, undefined);
   assert.equal(await sourceStore.read(), fictionalCombinedSourceState());
   await verifyFictionalCrossProfileTarget(root, b, sidB, targetStore);
   await assert.rejects(verifyFictionalCrossProfileTarget(root, a, sidA, targetStore));
@@ -104,7 +109,7 @@ try {
   const snapshotBefore = await capture(failedTarget), sourceBefore = await capture(join(failedRoot, 'coffres-source-fictifs'));
   const retryStore = storage();
   assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore), 'restored');
-  assert.equal(JSON.parse(await retryStore.read()).favorites.length, 4);
+  assert.deepEqual(JSON.parse(await retryStore.read()), expected);
   assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore), 'already-complete');
   assert.deepEqual(await capture(failedTarget), snapshotBefore);
   assert.deepEqual(await capture(join(failedRoot, 'coffres-source-fictifs')), sourceBefore);

@@ -45,6 +45,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $root 'marqueur-fictif.txt'), 'BOITIER-DPAPI-CI-FICTIF-v1', [Text.UTF8Encoding]::new($false))
   Copy-Item -LiteralPath 'node_modules/electron/dist' -Destination (Join-Path $root 'electron') -Recurse
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/dpapi-cross-test.cjs' -Destination (Join-Path $root 'test-fictif.cjs')
+  Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/startup-renderer-test.js' -Destination (Join-Path $root 'test-demarrage-fictif.js')
   $exe = Join-Path $root 'electron/electron.exe'
   $script = Join-Path $root 'test-fictif.cjs'
   if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $script)) { throw 'Composants de test introuvables.' }

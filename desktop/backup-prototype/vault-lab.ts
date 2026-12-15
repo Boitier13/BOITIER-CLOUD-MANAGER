@@ -291,19 +291,19 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   // Variante de test appliquée uniquement en mémoire après validation stricte de
   // l'archive fictive, jamais à une archive ou un stockage utilisateur.
   if (anomaly !== 'none') applyFictionalIdentityAnomaly(state, anomaly);
-  preflightFictionalCombinedState(data, state);
-  if (state.favorites.length !== 4 || state.accounts.length !== 27) throw new Error('Réglages fictifs incomplets.');
+  const preparedState = prepareFictionalGoogleState(data, state);
+  if (preparedState.favorites.length !== 4 || preparedState.accounts.length !== 27) throw new Error('Réglages fictifs incomplets.');
   if (await storage.read() !== null) throw new Error('Stockage cible fictif occupé.');
   await mkdir(target); // Cible nouvelle obligatoire : jamais d'écrasement.
   const owner = JSON.stringify({ version: 1, archiveDigest: createHash('sha256').update(archive).digest('hex') });
   await writeFile(join(target, 'propriete-reprise-fictive.json'), owner, { flag: 'wx', mode: 0o600 });
   await writeVaults(target, system, data);
   const targetData = await readExactFictionalVaultFiles(target, system);
-  validateFictionalLinks(targetData, state);
+  validateFictionalLinks(targetData, preparedState);
   if (!equal(await readVaults(target, system), fixture())) throw new Error('Restauration fictive incomplète.');
   const targetEncrypted = await Promise.all(filenames.map((name) => readFile(join(target, name))));
   if (targetEncrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre cible fictif non protégé.');
-  const targetRaw = JSON.stringify(state);
+  const targetRaw = JSON.stringify(preparedState);
   if (!await storage.writeIfEmpty(targetRaw) || await storage.read() !== targetRaw) throw new Error('Stockage cible fictif non écrit.');
   validateFictionalLinks(targetData, JSON.parse(targetRaw) as CombinedState);
   if (!equal(sourceBefore, await inventory(source))) throw new Error('Source fictive modifiée.');
@@ -351,8 +351,7 @@ export async function resumeFictionalCrossProfileLab(directory: string, system: 
   const data = await verifiedRecoveryTarget(root, system, archive);
   if (!isDeepStrictEqual(data, recovered.data)) throw new Error('Coffres fictifs différents de l’archive.');
   const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
-  validateFictionalLinks(data, state);
-  const expected = JSON.stringify(state);
+  const expected = JSON.stringify(prepareFictionalGoogleState(data, state));
   const existing = await storage.read();
   let result: 'restored' | 'already-complete';
   if (existing === null) {
@@ -379,8 +378,9 @@ export async function verifyFictionalCrossProfileTarget(directory: string, syste
   const data = await verifiedRecoveryTarget(root, system, archive);
   const expected = linkedFictionalState(data);
   expected.settings.downloadFolder = '';
+  const prepared = prepareFictionalGoogleState(data, expected);
   const raw = await storage.read();
-  if (raw !== JSON.stringify(expected)) throw new Error('Relecture cible fictive échouée.');
+  if (raw !== JSON.stringify(prepared)) throw new Error('Relecture cible fictive échouée.');
   validateFictionalLinks(data, JSON.parse(raw) as CombinedState);
 }
 
@@ -530,6 +530,11 @@ export function prepareFictionalGoogleStartup(scenario: FictionalIdentityAnomaly
   if (scenario !== 'normal' && !(identityAnomalies as readonly string[]).includes(scenario)) throw new Error('Scénario fictif interdit.');
   const data = fixture(), state = linkedFictionalState(data);
   if (scenario !== 'normal') applyFictionalIdentityAnomaly(state, scenario);
+  return JSON.stringify(prepareFictionalGoogleState(data, state));
+}
+
+/** Usage interne du laboratoire, après validation stricte de ses seuls coffres fictifs. */
+function prepareFictionalGoogleState(data: FakeData, state: CombinedState): CombinedState {
   preflightFictionalCombinedState(data, state);
   const prepared = structuredClone(state);
   for (const base of prepared.accounts) {
@@ -539,7 +544,7 @@ export function prepareFictionalGoogleStartup(scenario: FictionalIdentityAnomaly
     account.googleId = account.id;
   }
   preflightFictionalCombinedState(data, prepared);
-  return JSON.stringify(prepared);
+  return prepared;
 }
 
 /** Uniquement l'état synthétique de référence, sans aucune lecture externe. */

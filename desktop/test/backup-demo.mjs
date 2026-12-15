@@ -322,6 +322,7 @@ assert.ok(config.build.files.includes('!dist/dpapi-cross-test.cjs'));
 assert.ok(config.build.files.includes('!dist/settings-test.cjs'));
 assert.ok(config.build.files.includes('!dist/instance-test.cjs'));
 assert.ok(config.build.files.includes('!dist/dpapi-test.cjs'), 'le test CI ne fait pas partie de la démonstration utilisateur');
+assert.ok(config.build.files.includes('!dist/startup-renderer-test.js'), 'le StoreProvider de test CI ne fait pas partie du portable');
 for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/index.html', 'dist/style.css', 'dist/renderer.js', 'dist/dpapi-test.cjs', 'dist/dpapi-cross-test.cjs', 'dist/settings-test.cjs', 'dist/instance-test.cjs']) assert.ok((await stat(new URL(file, root))).isFile());
 } finally { simulatedKey.fill(0); await rm(ipcRoot, { recursive: true, force: true }); }
 console.log('✔ Essai isolé : reconstitution fictive, anciens fichiers préservés, interface et réseau bloqué');
