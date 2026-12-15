@@ -588,9 +588,19 @@ vérifiés, puis relus après fermeture et réouverture de la copie, ainsi que l
 préservation de l'état cible initial. Ce n'est pas le lancement complet de BOITIER ni un test des fournisseurs.
 
 Le laboratoire gardé applique lui aussi la préparation à sa cible inventée.
-L'essai Windows distinct teste le verrou Electron contre des participants
-coopérants et refuse l'opération lorsque celui-ci est déjà détenu. Le test à
-deux identités et le test de verrou restent **deux scénarios séparés** ; un
-verrou lié à un autre profil ou ignoré par un autre programme ne suffit pas à
-protéger les fichiers. Ni ces essais ni le prototype graphique ne constituent
-une migration réelle ou une garantie de sessions valides.
+L'essai Windows à deux identités maintient maintenant aussi le verrou Electron
+du **profil cible fictif** pendant la préparation et la reprise. À chacun des
+deux points, un autre processus coopérant sous la même identité et le même
+profil tente le verrou : il est refusé, sans fermer l'opération ; les empreintes
+des coffres, de l'archive et des métadonnées fictifs restent identiques. Après
+la fin de chaque opération, une nouvelle sonde peut prendre le verrou. Le test
+continue ensuite avec la relecture Chromium et la synchronisation simulée.
+L'échec des réglages est injecté volontairement : ce n'est pas une coupure
+brutale de Windows.
+
+Ce verrou concerne uniquement les participants utilisant le même profil et le
+même protocole : un profil différent ou un programme qui l'ignore peut accéder
+aux données en dehors de cette protection. Le chemin et l'ordre de démarrage du
+vrai BOITIER posent encore des questions. Ni ces essais ni le prototype
+graphique ne constituent une migration réelle ou une garantie de sessions
+valides ; la fenêtre ne détecte ni ne verrouille BOITIER installé.
