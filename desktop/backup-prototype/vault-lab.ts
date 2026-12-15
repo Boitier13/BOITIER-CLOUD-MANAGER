@@ -615,3 +615,44 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
       restoredState: result === 'success' ? targetState : null };
   } finally { a.clear(); b.clear(); await rm(root, { recursive: true, force: true }); }
 }
+
+/**
+ * Parcours de laboratoire sous verrou détenu par l'orchestrateur Electron.
+ * Les deux stockages ne peuvent contenir que nos valeurs fictives exactes.
+ * Aucune vérification de verrou de production n'est assurée par cette fonction.
+ */
+export async function runFictionalGuardedLab(system: LocalProtector, sourceStorage: FictionalLocalStorage, targetStorage: FictionalLocalStorage, checkpoint: () => Promise<void>): Promise<{ counts: typeof counts; matchedFavorites: number; targetState: string }> {
+  const root = await mkdtemp(join(tmpdir(), 'boitier-garde-fictif-'));
+  const source = join(root, 'source'), target = join(root, 'cible');
+  try {
+    await mkdir(source);
+    await writeVaults(source, system, fixture());
+    const before = await inventory(source);
+    const data = await readExactFictionalVaultFiles(source, system);
+    const encrypted = await Promise.all(filenames.map(name => readFile(join(source, name))));
+    if (encrypted.some(bytes => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre fictif non protégé.');
+    const raw = await sourceStorage.read();
+    if (raw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Source fictive non reconnue.');
+    if (await targetStorage.read() !== null) throw new Error('Stockage cible fictif occupé.');
+    await checkpoint(); // L'orchestrateur maintient le verrou et teste une concurrence fictive.
+    if (await sourceStorage.read() !== raw || await targetStorage.read() !== null || !equal(before, await inventory(source))) throw new Error('État fictif modifié pendant l’essai.');
+    const key = createRecoveryKey();
+    const archive = sealTestSnapshot(combinedSnapshot(data, JSON.parse(raw) as CombinedState), key);
+    if (archive.includes(Buffer.from('fictif'))) throw new Error('Archive fictive non protégée.');
+    const archivePath = join(root, 'archive-fictive.bin');
+    await writeFile(archivePath, archive, { flag: 'wx', mode: 0o600 });
+    const recovered = decodeCombinedSnapshot(openTestSnapshot(await readFile(archivePath), key));
+    await mkdir(target);
+    await writeVaults(target, system, recovered.data);
+    const restoredVaults = await readExactFictionalVaultFiles(target, system);
+    const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
+    validateFictionalLinks(restoredVaults, state);
+    const restored = JSON.stringify(state);
+    if (!await targetStorage.writeIfEmpty(restored) || await targetStorage.read() !== restored) throw new Error('Stockage fictif non restauré.');
+    if (await sourceStorage.read() !== raw || !equal(before, await inventory(source))) throw new Error('Source fictive modifiée.');
+    return { counts, matchedFavorites: state.favorites.length, targetState: restored };
+  } finally {
+    // Uniquement le laboratoire mkdtemp de cette invocation.
+    await rm(root, { recursive: true, force: true });
+  }
+}

@@ -51,6 +51,7 @@ async function stop(process, phase) {
 try {
   await writeFile(join(root, 'marqueur.txt'), 'BOITIER-INSTANCE-CI-FICTIF-v1', { flag: 'wx' });
   await mkdir(join(root, 'profil-fictif')); await mkdir(join(root, 'profil-autre-fictif'));
+  await writeFile(join(root, 'page-operation-fictive.html'), '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Essai fictif</title>', { flag: 'wx' });
   const vault = join(root, 'coffre-fictif.bin'), settings = join(root, 'reglages-fictifs.json');
   await writeFile(vault, 'COFFRE-FICTIF-NE-PAS-MODIFIER', { flag: 'wx' });
   await writeFile(settings, 'REGLAGES-FICTIFS-NE-PAS-MODIFIER', { flag: 'wx' });
@@ -90,10 +91,38 @@ try {
   await stop(maintenance, 'maintenance');
   phase = 'verrou-final';
   await probe('probe-free', 'final');
+  // Lorsque l'application fictive détient le verrou, le parcours de sauvegarde
+  // est refusé avant la création de ses fenêtres et coffres fictifs.
+  phase = 'operation-application-ouverte';
+  const blocker = start('holder', 'operation-bloquee');
+  await waitFor('pret-operation-bloquee.ok', blocker);
+  const blockedOperation = start('operation', 'operation-bloquee');
+  await expectExit(blockedOperation);
+  assert.equal(await readFile(join(root, 'operation-refusee-operation-bloquee.ok'), 'utf8'), 'OK-FICTIF');
+  assert.equal(await exists(join(root, 'operation-debut-operation-bloquee.ok')), false);
+  assert.equal(await exists(join(root, 'operation-pret-operation-bloquee.ok')), false);
+  await waitFor('signal-operation-bloquee.ok', blocker);
+  assert.equal(blocker.child.exitCode, null);
+  assert.deepEqual(await readFile(vault), vaultBefore);
+  assert.deepEqual(await readFile(settings), settingsBefore);
+  await stop(blocker, 'operation-bloquee');
+  // Une fois le verrou acquis, la sauvegarde fictive est suspendue avec ses
+  // coffres source prêts ; un lancement coopérant est refusé pendant ce temps.
+  phase = 'operation-sous-verrou';
+  const operation = start('operation', 'operation-active');
+  await waitFor('operation-pret-operation-active.ok', operation);
+  await probe('probe-busy', 'operation-active');
+  await waitFor('signal-operation-active.ok', operation);
+  assert.equal(operation.child.exitCode, null);
+  await writeFile(join(root, 'continuer-operation-active.ok'), 'CONTINUER-FICTIF', { flag: 'wx' });
+  await expectExit(operation);
+  assert.equal(await readFile(join(root, 'operation-terminee-operation-active.ok'), 'utf8'), 'OK-FICTIF');
+  await probe('probe-free', 'operation-fin');
   assert.deepEqual(await readFile(vault), vaultBefore);
   assert.deepEqual(await readFile(settings), settingsBefore);
   console.log('✔ Instances Electron fictives : verrou occupé détecté, signal observé, pas de fermeture forcée');
   console.log('✔ Verrou maintenu contre un participant coopérant ; profil distinct et programme hors protocole restent indépendants');
+  console.log('✔ Sauvegarde fictive refusée quand le verrou est occupé, puis coffres et Chromium fictifs restaurés sous verrou');
 } catch {
   console.log(`::error::Étape fictive : ${phase}`);
   if (lastExit && Number.isInteger(lastExit.code)) console.log(`::error::Dernier code fictif : ${lastExit.code}`);

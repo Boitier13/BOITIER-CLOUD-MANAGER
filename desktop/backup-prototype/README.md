@@ -312,3 +312,30 @@ coordination des versions existantes, de tous les chemins et des processus qui
 ne coopèrent pas, la fermeture normale et l'absence de course entre vérification
 et restauration. Ne pas fermer de force BOITIER ; en cas d'incertitude, ne rien
 modifier. Le point d'entrée de ce test n'est pas inclus dans le portable fictif.
+
+## Parcours fictif sous verrou d'instance Electron
+
+Le point d'entrée CI `instance-test.ts` relie maintenant le verrou Electron au
+parcours combiné fictif. Si une application fictive utilisant le même profil
+possède le verrou, l'opération est refusée avant la création de ses fenêtres et
+coffres de laboratoire. Le processus déjà ouvert reçoit le signal d'Electron ;
+il n'est pas fermé de force. Les fichiers témoins fictifs sont comparés avant et
+après ce refus.
+
+Une fois le verrou disponible, l'opération fictive le conserve pendant qu'elle
+prépare les quatre coffres via DPAPI et lit les réglages depuis un `localStorage`
+Chromium isolé. Au point de contrôle, une autre instance coopérante tente de
+démarrer et est refusée. L'opération poursuit : elle chiffre une archive unique,
+la relit, recrée les coffres dans un répertoire temporaire séparé et écrit les
+réglages dans une autre partition Chromium fictive. Les 27 comptes, quatre
+favoris, les correspondances et la source fictive sont vérifiés. La cible est
+relue après fermeture et réouverture de sa fenêtre ; le verrou est ensuite rendu.
+
+Les tests Node vérifient aussi qu'un stockage cible occupé, une source non
+reconnue ou un changement fictif pendant le point de contrôle est refusé. Ce
+scénario ne traite que des processus coopérants partageant le même profil
+Electron fictif et s'exécute sous une seule identité Windows ; il ne prouve pas
+la sécurité face aux autres profils, programmes ou versions installées. Ce n'est
+pas une restauration transactionnelle, un test de réinstallation ni une garantie
+sur les sessions réelles. Il n'est pas relié à BOITIER ni inclus dans le
+portable fictif ; aucun compte réel ou fichier personnel n'est accepté.
