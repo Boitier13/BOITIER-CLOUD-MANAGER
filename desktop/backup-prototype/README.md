@@ -854,3 +854,30 @@ n'est pas intégré au portable ; il ne valide pas les permissions, héritages o
 comportements de tous les systèmes de fichiers. Il reste à concevoir une
 stratégie de données temporaires et de reprise adaptée avant toute utilisation
 réelle. [CI Windows 49661661217](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49661661217).
+
+## Copies Chromium fictives dans le dossier restreint
+
+L'essai CI à deux identités place maintenant les copies du profil Chromium et
+des quatre coffres fictifs dans un sous-dossier dont l'ACL est configurée avant
+la copie, avec héritage coupé. La seconde identité, vérifiée non
+administratrice, est refusée lorsqu'elle tente de lister le sous-dossier puis
+de lire directement le coffre Google fictif copié et le fichier `CURRENT` du
+stockage Chromium copié. Ces deux fichiers précis sont sondés ; ce n'est pas
+une vérification exhaustive de chaque fichier et de chaque identité possibles.
+
+Après ouverture du profil copié et lecture des réglages fictifs, le processus
+sort volontairement par `app.exit(73)` sans nettoyage, avant création de la
+nouvelle archive. Les copies restent en place et les mêmes sondes sous l'autre
+identité sont refusées. Un nouveau processus sous l'identité source relit alors
+la copie, crée l'archive et la suite du scénario reconstitue les données sous la
+seconde identité : 27 comptes et quatre favoris fictifs vérifiés. Les empreintes
+des fichiers source restent identiques dans les contrôles effectués.
+
+La restriction ne chiffre pas les copies, n'empêche pas l'accès de la même
+identité ou d'un administrateur, et ne garantit pas l'effacement physique. La
+sortie simulée n'est ni une coupure de courant ni une panne Windows ; une vraie
+interruption pourrait laisser des fichiers temporaires. Le laboratoire pilote
+ses propres processus, sans détection générale des applications installées ni
+capture VSS. L'archive et la clé fictives restent des fixtures CI, pas un
+protocole de stockage des secrets réels. Aucune donnée utilisateur n'est lue.
+[CI Windows 49664756944](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49664756944).
