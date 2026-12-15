@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { FICTIONAL_STORAGE_KEY, fictionalLocalState, sealFictionalLocalState, openFictionalLocalState } from '../backup-prototype/settings-lab.ts';
-import { fictionalCombinedSourceState, fictionalGoogleStartupAccounts, inspectFictionalGoogleStartup, runFictionalCombinedLab } from '../backup-prototype/vault-lab.ts';
+import { fictionalCombinedSourceState, fictionalGoogleStartupAccounts, inspectFictionalGoogleStartup, prepareFictionalGoogleStartup, runFictionalCombinedLab } from '../backup-prototype/vault-lab.ts';
 import { createRecoveryKey, openTestSnapshot, sealTestSnapshot } from '../backup-prototype/memory.ts';
 
 const fixture = fictionalLocalState(), raw = JSON.stringify(fixture);
@@ -250,6 +250,30 @@ try {
   assert.deepEqual(alignedOutput.favorites, aligned.favorites);
   for (const info of fictionalGoogleStartupAccounts()) assert.equal(alignedOutput.accounts.filter(a => a.provider === 'gdrive' && readRealAccountId(a) === info.accountId).length, 1);
   alignedRoot.unmount(); roots = roots.filter(r => r !== alignedRoot);
+  // Autre solution de laboratoire : expliciter uniquement le lien par ID déjà
+  // prouvé entre le compte applicatif et le coffre, sans toucher à l'adresse,
+  // l'ID applicatif, l'archive ou aux données source fictives.
+  const sourceBeforePreparation = fictionalCombinedSourceState();
+  const prepared = JSON.parse(prepareFictionalGoogleStartup());
+  assert.equal(fictionalCombinedSourceState(), sourceBeforePreparation);
+  assert.equal(prepared.accounts[1].googleId, synthetic.accounts[1].id);
+  assert.equal(prepared.accounts[1].email, synthetic.accounts[1].email);
+  assert.deepEqual(prepared.accounts.map(a => a.id), synthetic.accounts.map(a => a.id));
+  assert.deepEqual(prepared.favorites, synthetic.favorites);
+  assert.deepEqual(prepared.settings, JSON.parse(sourceBeforePreparation).settings);
+  assert.deepEqual(prepared.downloads, synthetic.downloads);
+  for (const anomaly of ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'google-ambiguous-email']) assert.throws(() => prepareFictionalGoogleStartup(anomaly), anomaly);
+  assert.throws(() => prepareFictionalGoogleStartup('source-utilisateur'));
+  const preparedTarget = structuredClone(prepared);
+  preparedTarget.settings.downloadFolder = '';
+  const preparedRoot = await mountWith('vault', preparedTarget);
+  const preparedResult = readPersisted();
+  assert.equal(preparedResult.accounts.length, 27);
+  assert.deepEqual(preparedResult.accounts.map(a => a.id), preparedTarget.accounts.map(a => a.id));
+  assert.deepEqual(preparedResult.favorites, synthetic.favorites);
+  for (const info of fictionalGoogleStartupAccounts()) assert.equal(preparedResult.accounts.filter(a => a.provider === 'gdrive' && readRealAccountId(a) === info.accountId).length, 1);
+  assert.equal(fictionalCombinedSourceState(), sourceBeforePreparation);
+  preparedRoot.unmount(); roots = roots.filter(r => r !== preparedRoot);
   // Deux comptes Google inventés avec la même adresse et un identifiant
   // fournisseur absent : le repli par adresse peut associer le mauvais compte.
   const ambiguous = structuredClone(synthetic);

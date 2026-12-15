@@ -552,3 +552,20 @@ un refus avant toute écriture lorsqu'il y a ambiguïté, et une méthode sûre 
 verrouillage et de préservation des sources. Le test n'ouvre pas l'application
 Windows complète, ne consulte pas les services, et ne prouve pas la validité
 d'une session réelle ni l'absence d'autres incompatibilités.
+
+### Essai de préparation des liens avant synchronisation
+
+Un essai séparé prépare en mémoire une copie du seul jeu inventé : après un
+contrôle d'unicité des associations avec les coffres fictifs, il ajoute le champ
+`googleId` manquant en utilisant l'identifiant du compte fictif déjà lié. Il ne
+modifie ni le fichier, ni l'adresse, ni l'identifiant applicatif, ni les favoris
+fictifs d'origine. Les neuf anomalies de référence, y compris l'adresse ambiguë,
+sont refusées avant cette préparation ; aucun chemin n'est accepté.
+
+Le vrai StoreProvider monté sur DOM simulé, avec les informations projetées du
+coffre fictif, conserve alors 27 comptes et une seule association par identifiant
+Google. Les anciennes archives fictives restent inchangées et lisibles. Cet
+essai ne modifie pas BOITIER et **n'est pas branché à la fenêtre ni au parcours
+de restauration**. Il ne prouve pas qu'une telle transformation serait sûre
+pour d'autres jeux, ni qu'elle conviendrait aux comptes réels : une validation,
+un verrou et une stratégie de reprise restent à concevoir et tester.

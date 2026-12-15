@@ -520,6 +520,28 @@ export function inspectFictionalGoogleStartup(scenario: 'legacy' | 'aligned' | '
   return { ambiguous, emailMismatch, blocked: ambiguous > 0 || emailMismatch > 0 };
 }
 
+/**
+ * Préparation expérimentale en mémoire du jeu fictif connu. Aucun chemin,
+ * donnée externe, fichier ou stockage utilisateur n'est accepté ni écrit.
+ * Le précontrôle refuse les anomalies avant d'ajouter l'identifiant Google
+ * manquant uniquement lorsque l'association au coffre fictif est univoque.
+ */
+export function prepareFictionalGoogleStartup(scenario: FictionalIdentityAnomaly | 'normal' = 'normal'): string {
+  if (scenario !== 'normal' && !(identityAnomalies as readonly string[]).includes(scenario)) throw new Error('Scénario fictif interdit.');
+  const data = fixture(), state = linkedFictionalState(data);
+  if (scenario !== 'normal') applyFictionalIdentityAnomaly(state, scenario);
+  preflightFictionalCombinedState(data, state);
+  const prepared = structuredClone(state);
+  for (const base of prepared.accounts) {
+    const account = base as LinkedAccount;
+    if (account.provider !== 'gdrive' || account.googleId) continue;
+    // validateFictionalLinks a déjà prouvé que ce repli existe et est unique.
+    account.googleId = account.id;
+  }
+  preflightFictionalCombinedState(data, prepared);
+  return JSON.stringify(prepared);
+}
+
 /** Uniquement l'état synthétique de référence, sans aucune lecture externe. */
 export function fictionalCombinedSourceState(): string {
   return JSON.stringify(linkedFictionalState(fixture()));
