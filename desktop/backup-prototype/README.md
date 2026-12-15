@@ -387,3 +387,19 @@ format version 2. Créer un nouvel essai produit une nouvelle clé fictive : la 
 de l'ancien fichier doit être conservée séparément si l'on souhaite le relire.
 Ces fichiers et la clé sont uniquement des données de test ; ce n'est pas une
 restauration ni une compatibilité garantie avec les données réelles de BOITIER.
+
+
+## Masquage de la clé fictive et relecture en cas d'erreur
+
+La clé fictive est masquée à l'écran par défaut, même après une nouvelle
+création ; l'utilisateur peut l'afficher temporairement et la masquer à
+nouveau. Aucun bouton ne la copie automatiquement. Le masquage limite seulement
+l'exposition visuelle : il ne protège pas la mémoire, le presse-papiers, les
+captures d'écran prises lorsqu'elle est affichée ou l'ordinateur lui-même.
+Ce prototype ne doit jamais recevoir de clé ou donnée réelle.
+
+Le test de fenêtre essaie une mauvaise clé et une copie de fichier fictif
+altérée dans un dossier temporaire, puis vérifie que la copie et l'original du
+laboratoire sont inchangés. L'état affiché distingue la création en mémoire de
+l'enregistrement effectif et efface l'ancien résultat lorsque celui-ci réussit.
+Aucun fichier utilisateur n'est impliqué dans ces essais automatisés.

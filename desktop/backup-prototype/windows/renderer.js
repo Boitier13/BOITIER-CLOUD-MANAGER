@@ -1,6 +1,7 @@
 'use strict';
 const key = document.getElementById('key');
 const result = document.getElementById('result');
+const toggleKey = document.getElementById('toggle-key');
 const saveResult = document.getElementById('save-result');
 const readResult = document.getElementById('read-result');
 const closed = document.getElementById('app-closed');
@@ -29,13 +30,21 @@ async function run(action) {
   busy = true; update();
   try { await action(); } finally { busy = false; update(); }
 }
+function setKeyVisible(visible) {
+  key.type = visible ? 'text' : 'password';
+  toggleKey.textContent = visible ? 'Masquer la clé' : 'Afficher la clé';
+  toggleKey.setAttribute('aria-pressed', String(visible));
+}
+toggleKey.addEventListener('click', () => setKeyVisible(key.type === 'password'));
+key.addEventListener('input', () => { message(result, ''); message(readResult, ''); });
 closed.addEventListener('click', () => { if (!busy) { appOpen = false; update(); } });
 open.addEventListener('click', () => { if (!busy) { appOpen = true; update(); } });
 document.getElementById('create').addEventListener('click', () => void run(async () => {
   try {
     const demo = await window.fictif.create();
+    setKeyVisible(false);
     key.value = demo.key; archive = demo.archive;
-    message(result, 'Essai chiffré créé en mémoire : 27 comptes et 4 favoris fictifs. Aucun fichier créé pour le moment.', 'success');
+    message(result, 'Essai chiffré créé en mémoire : 27 comptes et 4 favoris fictifs. Cette action n’a créé aucun fichier.', 'success');
     message(saveResult, ''); message(readResult, '');
   } catch { message(result, 'La création de l’essai fictif a échoué.', 'error'); }
 }));
@@ -51,7 +60,7 @@ document.getElementById('save-file').addEventListener('click', () => void run(as
   try {
     const answer = await window.fictif.saveFile(key.value.trim(), archive);
     if (answer.status === 'cancelled') message(saveResult, 'Enregistrement annulé.');
-    else if (answer.status === 'saved') message(saveResult, `Fichier fictif enregistré et relu : ${answer.name}`, 'success');
+    else if (answer.status === 'saved') { message(result, ''); message(saveResult, `Fichier fictif enregistré et relu : ${answer.name}`, 'success'); }
     else message(saveResult, 'Enregistrement impossible. Aucun fichier existant remplacé ; un fichier de test incomplet peut rester dans le dossier choisi.', 'error');
   } catch { message(saveResult, 'Enregistrement impossible. Aucun fichier existant remplacé ; un fichier de test incomplet peut rester dans le dossier choisi.', 'error'); }
 }));

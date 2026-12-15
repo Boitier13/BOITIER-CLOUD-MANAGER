@@ -87,16 +87,21 @@ void app.whenReady().then(() => {
           let networkBlocked = false;
           try { await fetch('https://example.invalid/'); } catch { networkBlocked = true; }
           const get = id => document.getElementById(id);
+          const keyInitiallyHidden = get('key').type === 'password';
+          get('toggle-key').click();
+          const keyRevealed = get('key').type === 'text' && get('toggle-key').getAttribute('aria-pressed') === 'true';
+          get('toggle-key').click();
+          const keyHiddenAgain = get('key').type === 'password' && get('toggle-key').getAttribute('aria-pressed') === 'false';
           get('app-open').click();
           const blocked = get('create').disabled;
           get('app-closed').click();
           get('create').click();
           for (let i = 0; i < 100 && !get('key').value; i++) await new Promise(resolve => setTimeout(resolve, 50));
-          const uiCreated = !!get('key').value && get('result').textContent.includes('créé en mémoire');
+          const uiCreated = !!get('key').value && get('key').type === 'password' && get('result').textContent.includes('créé en mémoire');
           get('verify').click();
           for (let i = 0; i < 100 && !get('result').textContent.includes('27 comptes fictifs vérifiés'); i++) await new Promise(resolve => setTimeout(resolve, 50));
           const uiVerified = get('result').textContent.includes('27 comptes fictifs vérifiés');
-          return good.ok === true && good.count === 27 && good.favoritesCount === 4 && bad.ok === false && networkBlocked && blocked && uiCreated && uiVerified;
+          return good.ok === true && good.count === 27 && good.favoritesCount === 4 && bad.ok === false && networkBlocked && keyInitiallyHidden && keyRevealed && keyHiddenAgain && blocked && uiCreated && uiVerified;
         })()`).catch(() => { app.exit(6); return null; });
         if (ok === null) return;
         if (ok !== true) { app.exit(3); return; }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, stat, mkdtemp, mkdir, readdir, rm } from 'node:fs/promises';
+import { readFile, stat, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { writeFictionalFile, verifyFictionalFile } from '../backup-prototype/files.ts';
 import { runInNewContext } from 'node:vm';
@@ -72,6 +72,13 @@ try {
   assert.match(html, /Favoris[\s\S]*4 fictifs/);
   assert.match(html, /Google Drive principal[\s\S]*Pas encore disponible/);
   assert.equal((await readdir(output)).length, 0);
+  assert.equal(id('key').type, 'password');
+  assert.equal(id('toggle-key').getAttribute('aria-pressed'), 'false');
+  id('toggle-key').click();
+  assert.equal(id('key').type, 'text');
+  assert.equal(id('toggle-key').getAttribute('aria-pressed'), 'true');
+  id('toggle-key').click();
+  assert.equal(id('key').type, 'password');
   id('app-open').click();
   assert.equal(id('create').disabled, true);
   id('create').click();
@@ -79,8 +86,15 @@ try {
   id('app-closed').click();
   id('create').click();
   await waitFor(() => /créé en mémoire/.test(id('result').textContent));
+  assert.match(id('result').textContent, /Cette action n’a créé aucun fichier/);
   const savedKey = id('key').value;
   assert.ok(savedKey);
+  assert.equal(id('key').type, 'password');
+  id('toggle-key').click();
+  assert.equal(id('key').type, 'text');
+  assert.equal(id('key').value, savedKey);
+  id('toggle-key').click();
+  assert.equal(id('key').type, 'password');
   assert.equal((await readdir(output)).length, 0);
   id('verify').click();
   await waitFor(() => /27 comptes fictifs vérifiés/.test(id('result').textContent));
@@ -91,6 +105,10 @@ try {
   id('save-file').click();
   await waitFor(() => /Fichier fictif enregistré/.test(id('save-result').textContent));
   assert.equal((await readdir(output)).length, 1);
+  assert.equal(id('result').textContent, '');
+  assert.match(id('save-result').textContent, /enregistré et relu/);
+  const originalFile = file;
+  const originalBytes = await readFile(originalFile);
   dom.window.close();
   // Une nouvelle fenêtre n'a pas d'archive en mémoire, mais relit le fichier.
   const reopened = makeDom(), doc2 = reopened.window.document;
@@ -100,6 +118,15 @@ try {
   doc2.getElementById('key').value = savedKey;
   doc2.getElementById('read-file').click();
   await waitFor(() => /27 comptes fictifs relus.*4 favoris fictifs vérifiés/.test(doc2.getElementById('read-result').textContent));
+  // Altère seulement une copie créée dans notre laboratoire, jamais l'original.
+  const damaged = Buffer.from(originalBytes); damaged[damaged.length - 1] ^= 1;
+  const damagedFile = join(output, 'BOITIER-ESSAI-FICTIF-000000000000000000000001.bcmtest');
+  await writeFile(damagedFile, damaged, { flag: 'wx' });
+  file = damagedFile;
+  doc2.getElementById('read-file').click();
+  await waitFor(() => /incorrecte ou fichier de test invalide/.test(doc2.getElementById('read-result').textContent));
+  assert.deepEqual(await readFile(damagedFile), damaged);
+  assert.deepEqual(await readFile(originalFile), originalBytes);
   const legacy = await writeFictionalFile(output, legacyKey, legacyArchive, [forbidden]);
   file = join(output, legacy.name);
   const legacyBefore = await readFile(file);
