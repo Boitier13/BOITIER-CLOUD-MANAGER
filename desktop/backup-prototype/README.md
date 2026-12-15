@@ -929,3 +929,26 @@ L'expérience couvre cette troncature précise, pas toutes les corruptions ni un
 panne système, et ne prouve pas la cohérence ou la protection de données
 réelles. La restriction d'accès ne chiffre pas les fichiers. Aucun compte ni
 fichier utilisateur n'a été consulté. [CI Windows 49671645877](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49671645877).
+
+## Réglages fictifs illisibles dans une copie Chromium
+
+Sur le runner Windows, le parcours à deux identités fabrique une deuxième copie
+isolée du profil Chromium fictif, dans le dossier à accès restreint. Il remplace
+volontairement la valeur de ses réglages `localStorage` par une chaîne JSON
+invalide, puis ferme normalement ce profil. Deux nouveaux processus Electron
+rouvrent successivement cette copie : chacun refuse la valeur inattendue avant
+de produire une archive et constate que la valeur illisible n'a pas été
+remplacée par des réglages par défaut. Les empreintes de la source fictive sont
+inchangées dans les contrôles effectués ; la seconde identité non
+administratrice ne peut pas lire le fichier Chromium précis testé.
+
+La suite utilise l'autre copie, non altérée, et vérifie la reconstitution des
+27 comptes et quatre favoris fictifs. Des tests locaux refusent également une
+valeur absente et un JSON valide mais différent des fixtures exactes. Cette
+validation est **volontairement spécifique aux fixtures**, pas un validateur
+général des données BOITIER. L'essai altère la valeur stockée, pas les fichiers
+internes de la base Chromium ; Chromium peut lui-même modifier les fichiers de
+la copie quand il l'ouvre. Le vrai StoreProvider n'est pas lancé sur cette copie
+altérée. Le risque déjà observé de réécriture par défaut dans le vrai chargeur
+n'est donc pas corrigé par ce test, et aucune intervention sur l'installation
+utilisateur n'a eu lieu. [CI Windows 49673857243](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49673857243).
