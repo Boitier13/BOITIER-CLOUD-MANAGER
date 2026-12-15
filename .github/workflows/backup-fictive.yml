@@ -20,6 +20,7 @@ on:
       - 'desktop/test/backup-stability.mjs'
       - 'desktop/test/backup-generation.mjs'
       - 'desktop/test/backup-quiescence.mjs'
+      - 'desktop/test/backup-process-observation.mjs'
       - 'desktop/boot.ts'
       - 'desktop/main.ts'
       - 'desktop/log.ts'
