@@ -730,3 +730,36 @@ manifeste. Les sorties sans nettoyage sont des `process.exit`, pas une panne
 réseau ou de remplacement atomique dans tous les environnements n'est établie.
 Ce modèle n'est ni un format de sauvegarde réel ni un dispositif de production.
 [Résultat CI Windows 49638256995](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49638256995).
+
+## Parcours de fermeture et copie : simulation multiprocessus
+
+`desktop/test/backup-quiescence.mjs` enchaîne un parcours fermé sur des
+fichiers et processus inventés uniquement. L'application fictive termine une
+écriture de réglages lors de sa fermeture normale ; le test attend sa sortie
+avant de copier quatre coffres synthétiques et les réglages dans un dossier
+séparé. Il relit les copies, vérifie leur inventaire, les chiffre dans une
+archive fictive authentifiée et la relit. Il reconstitue ensuite 27 comptes et
+quatre favoris dans une cible neuve avec une autre clé locale simulée, sans
+modifier la source.
+
+Le parcours refuse une application fictive encore ouverte, un redémarrage connu
+même s'il s'arrête avant le contrôle suivant, une erreur de surveillance simulée
+et une modification des fichiers pendant la copie. Aucune archive n'est créée
+dans ces scénarios de refus ; les modifications injectées ne sont ni effacées
+ni réparées pendant la vérification. Les dossiers temporaires de test créés
+par le laboratoire sont nettoyés à la fin.
+
+Cette simulation ne connaît que les processus qu'elle lance elle-même. Elle ne
+recherche pas les processus Windows réels et ne peut pas détecter un programme
+non suivi ou empêcher un démarrage entre deux contrôles. La copie est une copie
+ordinaire, **pas une capture VSS**. Les coffres utilisent une clé AES de test en
+mémoire et les réglages sont un fichier JSON de test : ce parcours n'utilise ni
+DPAPI ni stockage Chromium, contrairement à d'autres essais séparés décrits
+plus haut. Les copies de réglages fictifs sont écrites en clair dans le dossier
+temporaire ; aucun choix de stockage temporaire pour les vraies données n'est
+ainsi validé. Les interruptions électriques, la confidentialité en mémoire et
+les autres sessions Windows ne sont pas couvertes. Ce test ne constitue donc
+pas encore le parcours complet utilisable sur l'installation réelle.
+
+Tests locaux et [CI Windows 49652835416](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49652835416)
+réussis ; aucun accès à l'installation ou aux comptes de l'utilisateur.
