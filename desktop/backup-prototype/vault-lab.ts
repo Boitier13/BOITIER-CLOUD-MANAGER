@@ -242,8 +242,8 @@ async function crossProfileRoot(input: string): Promise<string> {
  * qu'un répertoire CI fictif dédié. Aucune donnée utilisateur n'est acceptée.
  */
 type FictionalLocalStorage = { read: () => Promise<string | null>; writeIfEmpty: (value: string) => Promise<boolean> };
-export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage, anomaly: FictionalIdentityAnomaly | 'none' = 'none'): Promise<void> {
-  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || (anomaly !== 'none' && !(identityAnomalies as readonly string[]).includes(anomaly)) || (stage === 'source' && anomaly !== 'none')) throw new Error('Scénario fictif invalide.');
+export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage, anomaly: FictionalIdentityAnomaly | 'none' = 'none', checkpoint?: () => Promise<void>): Promise<void> {
+  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || (anomaly !== 'none' && !(identityAnomalies as readonly string[]).includes(anomaly)) || (stage === 'source' && (anomaly !== 'none' || checkpoint !== undefined))) throw new Error('Scénario fictif invalide.');
   const root = await crossProfileRoot(directory);
   const source = join(root, 'coffres-source-fictifs');
   const target = join(root, 'coffres-cible-fictifs');
@@ -303,6 +303,9 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
   if (!equal(await readVaults(target, system), fixture())) throw new Error('Restauration fictive incomplète.');
   const targetEncrypted = await Promise.all(filenames.map((name) => readFile(join(target, name))));
   if (targetEncrypted.some((bytes) => bytes.includes(Buffer.from('fictif')))) throw new Error('Coffre cible fictif non protégé.');
+  // Point d'arrêt CI volontaire : les coffres fictifs sont préparés, les
+  // réglages ne sont pas encore écrits. Ne remplace pas un verrou réel.
+  if (checkpoint) await checkpoint();
   const targetRaw = JSON.stringify(preparedState);
   if (!await storage.writeIfEmpty(targetRaw) || await storage.read() !== targetRaw) throw new Error('Stockage cible fictif non écrit.');
   validateFictionalLinks(targetData, JSON.parse(targetRaw) as CombinedState);
@@ -336,7 +339,7 @@ async function verifiedRecoveryTarget(root: string, system: LocalProtector, arch
  * Reprise limitée au seul laboratoire éphémère : cible appartenant à cette
  * archive et quatre coffres complets. Aucun remplacement ni suppression.
  */
-export async function resumeFictionalCrossProfileLab(directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage): Promise<'restored' | 'already-complete'> {
+export async function resumeFictionalCrossProfileLab(directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage, checkpoint?: () => Promise<void>): Promise<'restored' | 'already-complete'> {
   const root = await crossProfileRoot(directory);
   const metadataPath = join(root, 'cle-et-identite-fictives.json'), archivePath = join(root, 'archive-fictive.bin');
   const metaInfo = await lstat(metadataPath), archiveInfo = await lstat(archivePath);
@@ -352,6 +355,7 @@ export async function resumeFictionalCrossProfileLab(directory: string, system: 
   if (!isDeepStrictEqual(data, recovered.data)) throw new Error('Coffres fictifs différents de l’archive.');
   const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
   const expected = JSON.stringify(prepareFictionalGoogleState(data, state));
+  if (checkpoint) await checkpoint();
   const existing = await storage.read();
   let result: 'restored' | 'already-complete';
   if (existing === null) {

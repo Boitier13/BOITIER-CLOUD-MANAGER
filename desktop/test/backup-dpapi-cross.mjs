@@ -64,7 +64,14 @@ try {
   await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidB, occupiedStorage), /Stockage cible fictif occupé/);
   assert.equal(await occupiedStorage.read(), 'sentinelle-fictive');
   await assert.rejects(stat(join(root, 'coffres-cible-fictifs')));
-  await runFictionalCrossProfileLab('target', root, b, sidB, targetStore);
+  let targetCheckpoints = 0;
+  await runFictionalCrossProfileLab('target', root, b, sidB, targetStore, 'none', async () => {
+    targetCheckpoints++;
+    assert.equal(await targetStore.read(), null);
+    assert.deepEqual(await sourceSnapshot(), sourceBeforeAnomalies);
+    assert.deepEqual(await readFile(join(root, 'archive-fictive.bin')), archiveBeforeAnomalies);
+  });
+  assert.equal(targetCheckpoints, 1);
   const recovered = JSON.parse(await targetStore.read());
   assert.equal(recovered.accounts.length, 27);
   assert.equal(recovered.favorites.length, 4);
@@ -108,13 +115,28 @@ try {
   const failedTarget = join(failedRoot, 'coffres-cible-fictifs');
   const snapshotBefore = await capture(failedTarget), sourceBefore = await capture(join(failedRoot, 'coffres-source-fictifs'));
   const retryStore = storage();
-  assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore), 'restored');
+  let resumeCheckpoints = 0;
+  assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore, async () => {
+    resumeCheckpoints++;
+    assert.equal(await retryStore.read(), null);
+    assert.deepEqual(await capture(failedTarget), snapshotBefore);
+  }), 'restored');
+  assert.equal(resumeCheckpoints, 1);
   assert.deepEqual(JSON.parse(await retryStore.read()), expected);
   assert.equal(await resumeFictionalCrossProfileLab(failedRoot, b, sidB, retryStore), 'already-complete');
   assert.deepEqual(await capture(failedTarget), snapshotBefore);
   assert.deepEqual(await capture(join(failedRoot, 'coffres-source-fictifs')), sourceBefore);
   await verifyFictionalCrossProfileTarget(failedRoot, b, sidB, retryStore);
   // L'écriture a pu réussir alors que son acquittement a échoué : aucune réécriture.
+  const checkpointRoot = await createRoot(), checkpointStore = storage();
+  await runFictionalCrossProfileLab('source', checkpointRoot, a, sidA, storage(fictionalCombinedSourceState()));
+  await assert.rejects(runFictionalCrossProfileLab('target', checkpointRoot, b, sidB, checkpointStore, 'none', async () => { throw new Error('verrou-fictif-perdu'); }), /verrou-fictif-perdu/);
+  assert.equal(await checkpointStore.read(), null);
+  const beforeCheckpointResume = await capture(join(checkpointRoot, 'coffres-cible-fictifs'));
+  await assert.rejects(resumeFictionalCrossProfileLab(checkpointRoot, b, sidB, checkpointStore, async () => { throw new Error('verrou-fictif-perdu'); }), /verrou-fictif-perdu/);
+  assert.equal(await checkpointStore.read(), null);
+  assert.deepEqual(await capture(join(checkpointRoot, 'coffres-cible-fictifs')), beforeCheckpointResume);
+  assert.equal(await resumeFictionalCrossProfileLab(checkpointRoot, b, sidB, checkpointStore), 'restored');
   const ackRoot = await createRoot(), ackStore = storage();
   await runFictionalCrossProfileLab('source', ackRoot, a, sidA, storage(fictionalCombinedSourceState()));
   const ackLost = { read: ackStore.read, writeIfEmpty: async value => { await ackStore.writeIfEmpty(value); throw new Error('acquittement-fictif-perdu'); } };

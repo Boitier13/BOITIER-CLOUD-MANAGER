@@ -10,6 +10,63 @@ $createdUser = $false
 $createdRoot = $false
 $cleanupFailure = $false
 $phase = 'préparation du laboratoire'
+$second = $null; $resume = $null
+# Uniquement les marqueurs du dossier fictif créé ci-dessous.
+function Wait-FictionalMarker([string]$name, $process) {
+  $deadline = [DateTime]::UtcNow.AddSeconds(75)
+  $file = Join-Path $root $name
+  while (!(Test-Path -LiteralPath $file)) {
+    $process.Refresh()
+    if ($process.HasExited) { throw 'Processus fictif terminé avant son point de contrôle.' }
+    if ([DateTime]::UtcNow -ge $deadline) { throw 'Point de contrôle fictif expiré.' }
+    Start-Sleep -Milliseconds 150
+  }
+  if ([IO.File]::ReadAllText($file) -ne 'OK-FICTIF') { throw 'Marqueur fictif invalide.' }
+}
+function Get-FictionalSnapshot {
+  $records = @()
+  foreach ($dirName in @('coffres-source-fictifs', 'coffres-cible-fictifs')) {
+    $dir = Join-Path $root $dirName
+    if (!(Test-Path -LiteralPath $dir -PathType Container)) { throw 'Coffre fictif absent.' }
+    foreach ($entry in @(Get-ChildItem -LiteralPath $dir -File | Sort-Object Name)) {
+      $records += ($dirName + '/' + $entry.Name + ':' + (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash)
+    }
+  }
+  foreach ($name in @('archive-fictive.bin', 'cle-et-identite-fictives.json')) {
+    $records += ($name + ':' + (Get-FileHash -LiteralPath (Join-Path $root $name) -Algorithm SHA256).Hash)
+  }
+  return ($records -join '|')
+}
+function Invoke-FictionalProbe([string]$mode, [string]$probePhase) {
+  $probe = $null
+  $oldTemp = $env:TEMP; $oldTmp = $env:TMP
+  try {
+    $env:TEMP = $root; $env:TMP = $root
+    $probe = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", $mode, "`"$root`"", $probePhase) -Credential $credential -LoadUserProfile -PassThru
+    if (!$probe.WaitForExit(45000)) { $probe.Kill(); throw 'Sonde de verrou fictive expirée.' }
+    if ($probe.ExitCode -ne 0) { throw 'Sonde de verrou fictive échouée.' }
+    $marker = Join-Path $root "verification-$mode-$probePhase.ok"
+    if (!(Test-Path -LiteralPath $marker) -or [IO.File]::ReadAllText($marker) -ne 'OK-FICTIF') { throw 'Sonde fictive inachevée.' }
+  } finally {
+    $env:TEMP = $oldTemp; $env:TMP = $oldTmp
+    if ($null -ne $probe) { $probe.Refresh(); if (!$probe.HasExited) { $probe.Kill(); $probe.WaitForExit(10000) | Out-Null } }
+  }
+}
+function Test-FictionalContestedGate([string]$gatePhase, $process) {
+  Wait-FictionalMarker "pret-verrou-$gatePhase.ok" $process
+  $before = Get-FictionalSnapshot
+  Invoke-FictionalProbe 'probe-busy' $gatePhase
+  Wait-FictionalMarker "signal-verrou-$gatePhase.ok" $process
+  $process.Refresh()
+  if ($process.HasExited) { throw 'L’opération fictive s’est arrêtée pendant la sonde.' }
+  if ((Get-FictionalSnapshot) -cne $before) { throw 'Les fichiers fictifs ont changé pendant la sonde.' }
+  $proceed = Join-Path $root "continuer-verrou-$gatePhase.ok"
+  if (Test-Path -LiteralPath $proceed) { throw 'Marqueur fictif de continuation déjà présent.' }
+  $pending = $proceed + '.pending'
+  if (Test-Path -LiteralPath $pending) { throw 'Marqueur fictif temporaire déjà présent.' }
+  [IO.File]::WriteAllText($pending, 'CONTINUER-FICTIF', [Text.UTF8Encoding]::new($false))
+  [IO.File]::Move($pending, $proceed)
+}
 try {
   if (Test-Path -LiteralPath $root) { throw 'Le dossier de test existe déjà.' }
   if (Get-LocalUser -Name $userName -ErrorAction SilentlyContinue) { throw 'Le compte de test existe déjà.' }
@@ -62,17 +119,21 @@ try {
     $env:TEMP = $root; $env:TMP = $root
     $second = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'target', "`"$root`"") -Credential $credential -LoadUserProfile -PassThru
   } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
+  Test-FictionalContestedGate 'target' $second
   if (!$second.WaitForExit(90000)) { $second.Kill(); throw 'Test du second profil expiré.' }
   if ($second.ExitCode -ne 0) { throw "Test du second profil échoué ($($second.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-target.ok'))) { throw 'Vérification cible inachevée.' }
+  Invoke-FictionalProbe 'probe-free' 'target'
   $phase = 'reprise après échec fictif des réglages'
   try {
     $env:TEMP = $root; $env:TMP = $root
     $resume = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'resume-target', "`"$root`"") -Credential $credential -LoadUserProfile -PassThru
   } finally { $env:TEMP = $previousTemp; $env:TMP = $previousTmp }
+  Test-FictionalContestedGate 'resume-target' $resume
   if (!$resume.WaitForExit(90000)) { $resume.Kill(); throw 'Reprise fictive expirée.' }
   if ($resume.ExitCode -ne 0) { throw "Reprise fictive échouée ($($resume.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-resume-target.ok'))) { throw 'Reprise fictive inachevée.' }
+  Invoke-FictionalProbe 'probe-free' 'resume-target'
   $phase = 'relecture après redémarrage du second profil'
   try {
     $env:TEMP = $root; $env:TMP = $root
@@ -86,7 +147,7 @@ try {
   if (!$check.WaitForExit(60000)) { $check.Kill(); throw 'Vérification de la source expirée.' }
   if ($check.ExitCode -ne 0) { throw "Vérification de la source échouée ($($check.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-verify-source.ok'))) { throw 'Relecture source inachevée.' }
-  Write-Output 'Deux identités Windows : reprise fictive après échec des réglages, relecture et source inchangée.'
+  Write-Output 'Deux identités Windows : verrou fictif contesté pendant préparation et reprise, relecture et source inchangée.'
 } catch {
   # Message contrôlé : ne pas publier de valeur de compte, clé ou mot de passe.
   Write-Output "::error::Échec de l’étape : $phase"
@@ -97,6 +158,10 @@ try {
   if ($null -ne $check -and $check.HasExited -and $phase -eq 'vérification finale du profil Windows source') { Write-Output "::error::Code vérification source : $($check.ExitCode)" }
   throw 'Échec du test fictif entre deux profils Windows.'
 } finally {
+  # Seulement les processus fictifs créés par ce script sur le runner jetable.
+  foreach ($process in @($second, $resume)) {
+    if ($null -ne $process) { $process.Refresh(); if (!$process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null } }
+  }
   $credential = $null
   $password = $null
   if ($createdUser) {

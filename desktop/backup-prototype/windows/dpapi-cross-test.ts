@@ -2,7 +2,7 @@
 import { app, BrowserWindow, safeStorage, session, type Session } from 'electron';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fictionalCombinedSourceState, fictionalGoogleStartupAccounts, prepareFictionalGoogleStartup, runFictionalCrossProfileLab, resumeFictionalCrossProfileLab, verifyFictionalCrossProfileTarget } from '../vault-lab.ts';
@@ -12,15 +12,17 @@ import { localFileKey } from './url-policy.ts';
 try {
   const stage = process.argv[2];
   const directory = process.argv[3];
-  if (process.platform !== 'win32' || (stage !== 'source' && stage !== 'target' && stage !== 'verify-source' && stage !== 'verify-target' && stage !== 'resume-target') || !directory || !process.env.PUBLIC) throw new Error('Scénario CI invalide.');
+  const probePhase = process.argv[4];
+  const isProbe = stage === 'probe-busy' || stage === 'probe-free';
+  if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || (stage !== 'source' && stage !== 'target' && stage !== 'verify-source' && stage !== 'verify-target' && stage !== 'resume-target' && !isProbe) || !directory || !process.env.PUBLIC || (isProbe && probePhase !== 'target' && probePhase !== 'resume-target')) throw new Error('Scénario CI invalide.');
   const root = realpathSync(directory);
   const publicRoot = realpathSync(process.env.PUBLIC);
   if (dirname(root).toLowerCase() !== publicRoot.toLowerCase() || !/^BOITIER-DPAPI-FICTIF-[0-9a-f]{32}$/.test(basename(root)) || readFileSync(join(root, 'marqueur-fictif.txt'), 'utf8') !== 'BOITIER-DPAPI-CI-FICTIF-v1') throw new Error('Dossier CI non autorisé.');
   const output = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
   const identity = output.match(/S-1-(?:[0-9]+-)*[0-9]+/)?.[0];
   if (!identity) throw new Error('Identité Windows introuvable.');
-  const profile = join(root, stage === 'target' || stage === 'verify-target' || stage === 'resume-target' ? 'electron-cible-fictif' : 'electron-source-fictif');
-  if (stage === 'verify-source' || stage === 'verify-target' || stage === 'resume-target') {
+  const profile = join(root, stage === 'target' || stage === 'verify-target' || stage === 'resume-target' || isProbe ? 'electron-cible-fictif' : 'electron-source-fictif');
+  if (stage === 'verify-source' || stage === 'verify-target' || stage === 'resume-target' || isProbe) {
     const info = lstatSync(profile);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Profil fictif invalide.');
     if (stage === 'verify-source') {
@@ -32,10 +34,33 @@ try {
   const markup = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Essai fictif</title>';
   if (stage === 'source') writeFileSync(page, markup, { flag: 'wx' });
   else if (readFileSync(page, 'utf8') !== markup) throw new Error('Page fictive invalide.');
+  const mark = (name: string) => {
+    const target = join(root, name), pending = join(root, `${name}.pending`);
+    writeFileSync(pending, 'OK-FICTIF', { flag: 'wx' });
+    renameSync(pending, target);
+  };
   app.setName('BOITIER test deux profils fictifs');
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
   app.disableHardwareAcceleration();
+  // Tous ces processus partagent le nom et le profil cible fictifs ; ils ne
+  // prennent jamais le verrou du BOITIER installé ou d'un autre profil.
+  const needsLock = stage === 'target' || stage === 'resume-target' || stage === 'verify-target' || isProbe;
+  if (stage === 'target' || stage === 'resume-target') {
+    app.on('second-instance', () => {
+      try { mark(`signal-verrou-${stage}.ok`); } catch { /* un seul marqueur fictif */ }
+    });
+  }
+  const acquired = needsLock && app.requestSingleInstanceLock();
+  if (isProbe) {
+    if ((stage === 'probe-busy' && acquired) || (stage === 'probe-free' && !acquired)) { if (acquired) app.releaseSingleInstanceLock(); app.exit(7); }
+    else {
+      mark(`verification-${stage}-${probePhase}.ok`);
+      if (acquired) app.releaseSingleInstanceLock();
+      app.exit(0);
+    }
+  } else {
+  if (needsLock && !acquired) throw new Error('Verrou fictif occupé.');
   // La fenêtre fictive est détruite puis rouverte : ne pas quitter entre les deux.
   app.on('window-all-closed', () => {});
   void app.whenReady().then(async () => {
@@ -43,6 +68,20 @@ try {
     let phase = 1;
     try {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('DPAPI indisponible.');
+      if (needsLock && !app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
+      const checkpoint = async () => {
+        if ((stage !== 'target' && stage !== 'resume-target') || !app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
+        await new Promise<void>((resolveWait, reject) => {
+          const proceed = join(root, `continuer-verrou-${stage}.ok`);
+          const timer = setTimeout(() => { watcher.close(); reject(new Error('Attente fictive expirée.')); }, 90000);
+          const watcher = watch(root, () => {
+            if (!existsSync(proceed) || readFileSync(proceed, 'utf8') !== 'CONTINUER-FICTIF') return;
+            watcher.close(); clearTimeout(timer); resolveWait();
+          });
+          mark(`pret-verrou-${stage}.ok`);
+        });
+        if (!app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
+      };
       const allowed = localFileKey(pathToFileURL(page).href, true);
       if (!allowed) throw new Error('Page fictive invalide.');
       const configure = (ses: Session) => {
@@ -144,7 +183,7 @@ try {
         phase = 6;
         const refusedWrite = { read: store.read, writeIfEmpty: async (_raw: string) => false };
         let failedAsExpected = false;
-        try { await runFictionalCrossProfileLab('target', root, sys, identity, refusedWrite); }
+        try { await runFictionalCrossProfileLab('target', root, sys, identity, refusedWrite, 'none', checkpoint); }
         catch (error) { failedAsExpected = error instanceof Error && error.message === 'Stockage cible fictif non écrit.'; }
         if (!failedAsExpected || await store.read() !== null || !existsSync(join(root, 'coffres-cible-fictifs', 'propriete-reprise-fictive.json'))) throw new Error('Panne fictive non obtenue.');
         if (await occupiedStore.read() !== sentinel) throw new Error('Sentinelle fictive modifiée.');
@@ -155,7 +194,7 @@ try {
         const targetDir = join(root, 'coffres-cible-fictifs');
         const digest = () => readdirSync(targetDir).sort().map(name => `${name}:${createHash('sha256').update(readFileSync(join(targetDir, name))).digest('hex')}`).join(',');
         const before = digest();
-        if (await resumeFictionalCrossProfileLab(root, sys, identity, store) !== 'restored') throw new Error('Reprise fictive non réalisée.');
+        if (await resumeFictionalCrossProfileLab(root, sys, identity, store, checkpoint) !== 'restored') throw new Error('Reprise fictive non réalisée.');
         const restored = await store.read();
         if (!restored || digest() !== before) throw new Error('Coffres fictifs modifiés.');
         const expectedState = JSON.parse(prepareFictionalGoogleStartup()) as { settings: { downloadFolder: string } };
@@ -235,9 +274,11 @@ try {
         if (await reopenedStore.read() !== syncedRaw) throw new Error('Relecture synchronisée fictive échouée.');
         if (digest() !== before || await store.read() !== restored) throw new Error('Cible fictive modifiée pendant le démarrage.');
       }
+      if (needsLock && !app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       // Une sortie Electron prématurée de code zéro ne suffit pas à valider le test.
       writeFileSync(join(root, `verification-${stage}.ok`), 'OK-FICTIF', { flag: 'wx' });
+      if (needsLock) app.releaseSingleInstanceLock();
       app.exit(0);
     } catch (error) {
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
@@ -254,4 +295,5 @@ try {
       app.exit(code);
     }
   });
+  }
 } catch { app.exit(2); }
