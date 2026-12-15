@@ -8,17 +8,24 @@ import { fictionalCombinedSourceState } from '../vault-lab.ts';
 import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
 import { localFileKey } from './url-policy.ts';
 
+let initialPhase = 20;
 try {
   if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || !process.argv[2]) throw new Error('Runner fictif requis.');
+  initialPhase = 21;
   const input = process.argv[2], rootInfo = lstatSync(input), root = realpathSync(input), temp = realpathSync(tmpdir());
+  initialPhase = 22;
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink() || dirname(root).toLowerCase() !== temp.toLowerCase() || !/^BOITIER-STORE-FICTIF-[A-Za-z0-9]{6}$/.test(basename(root)) || readFileSync(join(root, 'marqueur.txt'), 'utf8') !== 'BOITIER-STORE-CI-FICTIF-v1') throw new Error('Laboratoire fictif interdit.');
+  initialPhase = 23;
   const profile = join(root, 'profil-fictif'), page = join(root, 'page-fictive.html');
   mkdirSync(profile);
   writeFileSync(page, '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Store fictif</title>', { flag: 'wx' });
+  initialPhase = 24;
   const bundle = readFileSync(join(__dirname, 'guarded-store-renderer.js'), 'utf8');
   if (bundle.length < 1000 || bundle.length > 5 * 1024 * 1024) throw new Error('Bundle fictif invalide.');
+  initialPhase = 25;
   app.setName('BOITIER essai Store fictif'); app.setPath('userData', profile); app.setPath('sessionData', profile); app.disableHardwareAcceleration();
   app.on('window-all-closed', () => {});
+  initialPhase = 26;
   void app.whenReady().then(async () => {
     const windows: BrowserWindow[] = [];
     let phase = 10;
@@ -79,4 +86,4 @@ try {
       app.exit(phase);
     }
   });
-} catch { app.exit(2); }
+} catch { app.exit(initialPhase); }
