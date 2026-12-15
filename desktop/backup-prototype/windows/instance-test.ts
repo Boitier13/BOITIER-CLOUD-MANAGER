@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, watch, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fictionalCombinedSourceState, runFictionalGuardedLab } from '../vault-lab.ts';
+import { fictionalCombinedSourceState, prepareFictionalGoogleStartup, runFictionalGuardedLab } from '../vault-lab.ts';
 import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
 import { localFileKey } from './url-policy.ts';
 
@@ -106,6 +106,9 @@ try {
           });
           step = 4;
           if (!app.hasSingleInstanceLock() || result.counts.google !== 9 || result.counts.mega !== 11 || result.counts.shadow !== 4 || result.counts.terabox !== 3 || result.matchedFavorites !== 4 || await sourceStore.read() !== raw || await targetStore.read() !== result.targetState) throw new Error('Résultat fictif incomplet.');
+          const expected = JSON.parse(prepareFictionalGoogleStartup()) as { settings: { downloadFolder: string } };
+          expected.settings.downloadFolder = '';
+          if (result.targetState !== JSON.stringify(expected)) throw new Error('Préparation fictive différente.');
           target.win.destroy();
           target = await makeWindow('cible');
           targetStore = storage(target.win, target.ses);

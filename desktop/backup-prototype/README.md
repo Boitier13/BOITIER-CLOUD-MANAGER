@@ -533,9 +533,9 @@ Deux problèmes distincts sont reproduits avec des comptes Google inventés :
   contrôle additionnel purement fictif identifie ce cas et celui des adresses
   ambiguës ; la variante alignée en mémoire repasse à 27 comptes distincts.
 
-Ce second contrôle est un **essai séparé**, pas une protection raccordée au
-prototype graphique ni aux anciens parcours de restauration fictive. Ces
-parcours maintiennent leur fixture historique afin de continuer à accepter les
+Le contrôle de la différence d'adresse demeure un **essai séparé**, pas une
+protection raccordée au prototype graphique. Les parcours maintiennent leur
+fixture historique afin de continuer à accepter les
 archives 0.1.3 et 0.1.4 ; une vérification de 27 comptes dans la fenêtre ne
 prouve donc pas la conservation des associations au démarrage de BOITIER.
 Aucune correction automatique n'est appliquée aux fichiers fictifs existants.
@@ -565,7 +565,32 @@ sont refusées avant cette préparation ; aucun chemin n'est accepté.
 Le vrai StoreProvider monté sur DOM simulé, avec les informations projetées du
 coffre fictif, conserve alors 27 comptes et une seule association par identifiant
 Google. Les anciennes archives fictives restent inchangées et lisibles. Cet
-essai ne modifie pas BOITIER et **n'est pas branché à la fenêtre ni au parcours
-de restauration**. Il ne prouve pas qu'une telle transformation serait sûre
+essai ne modifie pas BOITIER et **n'est pas branché à la fenêtre**. Il ne
+prouve pas qu'une telle transformation serait sûre
 pour d'autres jeux, ni qu'elle conviendrait aux comptes réels : une validation,
 un verrou et une stratégie de reprise restent à concevoir et tester.
+
+
+### Parcours fictifs à deux profils et sous verrou
+
+La préparation fictive est maintenant aussi exercée dans le laboratoire à
+deux identités Windows, y compris la reprise après échec et la relecture dans
+un nouveau processus. La source, l'archive et les identifiants applicatifs
+fictifs ne changent pas ; le champ manquant est ajouté uniquement à la copie
+cible. Les neuf anomalies restent bloquées avant la création de la cible.
+
+Une copie de cet état cible est ensuite chargée dans une **autre partition**
+Chromium fictive avec le vrai `StoreProvider`. Les informations Google viennent
+de la fixture correspondant au coffre cible strictement vérifié ; le pont est
+simulé et le réseau bloqué. Après synchronisation et écriture différée, les 27
+identifiants applicatifs, les quatre favoris et les associations Google sont
+vérifiés, ainsi que la préservation de l'état cible initial. Ce n'est pas le
+lancement complet de BOITIER ni un test des fournisseurs.
+
+Le laboratoire gardé applique lui aussi la préparation à sa cible inventée.
+L'essai Windows distinct teste le verrou Electron contre des participants
+coopérants et refuse l'opération lorsque celui-ci est déjà détenu. Le test à
+deux identités et le test de verrou restent **deux scénarios séparés** ; un
+verrou lié à un autre profil ou ignoré par un autre programme ne suffit pas à
+protéger les fichiers. Ni ces essais ni le prototype graphique ne constituent
+une migration réelle ou une garantie de sessions valides.

@@ -829,10 +829,11 @@ export async function runFictionalGuardedLab(system: LocalProtector, sourceStora
     const archivePath = join(root, 'archive-fictive.bin');
     await writeFile(archivePath, archive, { flag: 'wx', mode: 0o600 });
     const recovered = decodeCombinedSnapshot(openTestSnapshot(await readFile(archivePath), key));
+    const initialState = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
+    const state = prepareFictionalGoogleState(recovered.data, initialState);
     await mkdir(target);
     await writeVaults(target, system, recovered.data);
     const restoredVaults = await readExactFictionalVaultFiles(target, system);
-    const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
     validateFictionalLinks(restoredVaults, state);
     const restored = JSON.stringify(state);
     if (!await targetStorage.writeIfEmpty(restored) || await targetStorage.read() !== restored) throw new Error('Stockage fictif non restauré.');

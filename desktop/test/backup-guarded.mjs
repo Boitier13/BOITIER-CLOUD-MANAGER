@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { fictionalCombinedSourceState, runFictionalGuardedLab } from '../backup-prototype/vault-lab.ts';
+import { fictionalCombinedSourceState, prepareFictionalGoogleStartup, runFictionalGuardedLab } from '../backup-prototype/vault-lab.ts';
 
 const key = randomBytes(32);
 const system = {
@@ -19,7 +19,11 @@ assert.deepEqual(result.counts, { google: 9, mega: 11, shadow: 4, terabox: 3 });
 assert.equal(result.matchedFavorites, 4);
 assert.equal(await source.read(), raw);
 assert.equal(await target.read(), result.targetState);
-assert.equal(JSON.parse(result.targetState).settings.downloadFolder, '');
+const expected = JSON.parse(prepareFictionalGoogleStartup());
+expected.settings.downloadFolder = '';
+assert.deepEqual(JSON.parse(result.targetState), expected);
+assert.equal(JSON.parse(raw).accounts[1].googleId, undefined);
+assert.equal(expected.accounts[1].googleId, expected.accounts[1].id);
 const occupied = storage('sentinelle-fictive');
 let called = false;
 await assert.rejects(runFictionalGuardedLab(system, storage(raw), occupied, async () => { called = true; }), /occupé/);
