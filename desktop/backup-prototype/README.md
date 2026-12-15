@@ -251,3 +251,32 @@ pour examen, sans réparation automatique. Il ne teste ni l'application BOITIER
 complète, ni une panne de courant, ni la concurrence, ni des comptes ou sessions
 réels. Les clés de l'essai sont fictives et ne constituent pas une solution de
 conservation de clé pour l'utilisateur.
+
+## Coffres incomplets et accès concurrents fictifs
+
+Un scénario supplémentaire de `backup-recovery.mjs` conserve une préparation
+incomplète (y compris un `.tmp` fictif), puis recommence depuis l'archive dans
+un **nouveau** dossier de préparation. Il vérifie les quatre coffres avant leur
+publication et ne modifie pas le dossier partiel. Si une cible inconnue ou
+incomplète existe déjà, ou si le stockage de destination est occupé sans cible
+correspondante, l'essai s'arrête sans la remplacer. Une cible complète portant
+le marqueur exact de l'archive fictive peut être relue sans réécriture.
+
+Deux processus Node distincts sont lancés simultanément : le premier garde un
+fichier-verrou créé en mode exclusif pendant que le second tente de démarrer.
+Le second est refusé sans modifier la cible ; le premier peut ensuite terminer.
+Le test provoque aussi une sortie brutale avec le verrou présent, avant ou après
+publication : une nouvelle tentative refuse de continuer et laisse le verrou et
+les fichiers en place. **Aucun déverrouillage automatique d'un verrou orphelin
+n'est tenté** : son état doit être considéré comme incertain.
+
+Ce laboratoire utilise une protection système simulée et un fichier fictif pour
+simuler les réglages, pas `localStorage` Chromium. Sur la CI Windows, les deux
+processus tournent sous la même identité sur un système de fichiers réel. Le
+fichier-verrou est un protocole entre ces seuls processus coopérants ; il ne
+protège pas contre un autre programme qui l'ignore ou le remplace. Les marqueurs,
+le contrôle puis la suppression du verrou par son propriétaire, et la publication
+du dossier ne sont pas conçus pour des adversaires ou toutes les courses réelles.
+Aucun traitement automatique d'un verrou orphelin ni restauration atomique de
+production ne sont démontrés. Les seuls dossiers supprimés en fin d'essai sont
+les répertoires temporaires fictifs créés pour cet essai.

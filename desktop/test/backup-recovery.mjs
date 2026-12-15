@@ -1,8 +1,9 @@
 /** Test fermé : processus interrompus et relancés, fichiers et clés fictifs. */
 import assert from 'node:assert/strict';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { fork, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,12 +61,12 @@ function fromSnapshot(value) {
   }
   return data;
 }
-async function strictRead(dir, sys) {
+async function strictRead(dir, sys, owned = false) {
   const rootInfo = await lstat(dir);
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Dossier fictif invalide');
   const wanted = [expected.google, { version: 1, accounts: expected.mega }, expected.shadow, expected.terabox];
   const entries = await readdir(dir);
-  const allowed = [...NAMES, ...NAMES.slice(0, 3).map(name => `${name}.bak`)];
+  const allowed = [...NAMES, ...NAMES.slice(0, 3).map(name => `${name}.bak`), ...(owned ? ['proprietaire-fictif.json'] : [])];
   if (entries.some(name => !allowed.includes(name))) throw new Error('Fichier fictif inattendu');
   const decoded = [];
   for (let i = 0; i < NAMES.length; i++) {
@@ -130,6 +131,175 @@ async function worker(input, selected, badKey) {
     await rename(stage, target);
     checkpoint(selected, 'publication');
   } finally { key.fill(0); }
+}
+
+/**
+ * Exclusivité entre participants coopérants du laboratoire uniquement.
+ * Un verrou laissé par une sortie brutale n'est jamais supprimé par une reprise.
+ */
+async function lockedWorker(input, mode) {
+  const root = await checkedRoot(input), lock = join(root, 'verrou-fictif.lock');
+  let handle;
+  try { handle = await open(lock, 'wx', 0o600); }
+  catch (e) { if (e.code === 'EEXIST') return 'busy'; throw e; }
+  const token = randomBytes(32).toString('hex');
+  let initialized = false;
+  try {
+    try { await handle.writeFile(token); await handle.sync(); initialized = true; }
+    finally { await handle.close(); }
+    if (mode === 'abrupt') process.exit(73); // Laisse le verrou comme preuve d'incertitude.
+    if (mode === 'hold') {
+      if (!process.send) throw new Error('Coordination fictive indisponible');
+      process.send({ event: 'verrou-acquis' });
+      const [message] = await once(process, 'message');
+      if (message !== 'continuer') throw new Error('Coordination fictive invalide');
+    }
+    const key = Buffer.from(await readFile(join(root, 'cle-systeme-fictive.txt'), 'utf8'), 'hex');
+    if (key.length !== 32) throw new Error('Clé fictive invalide');
+    try {
+      const sys = fakeSystem(key), source = join(root, 'source'), target = join(root, 'cible');
+      const sourceBefore = await inventory(source);
+      await strictRead(source, sys);
+      const archive = await readFile(join(root, 'archive-fictive.bin'));
+      const recoveryKey = await readFile(join(root, 'cle-archive-fictive.txt'), 'utf8');
+      const opened = openTestSnapshot(archive, recoveryKey), restored = fromSnapshot(opened);
+      const ownerText = JSON.stringify({ version: 1, digest: createHash('sha256').update(archive).digest('hex') });
+      const stateText = JSON.stringify(opened.settings), stateFile = join(root, 'stockage-cible-fictif.json');
+      const stateValue = async () => {
+        try { const info = await lstat(stateFile); if (!info.isFile() || info.isSymbolicLink() || info.size > 4096) throw new Error('Stockage fictif invalide'); return await readFile(stateFile, 'utf8'); }
+        catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+      };
+      const verifyTarget = async () => {
+        const dirInfo = await lstat(target);
+        if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('Cible fictive invalide');
+        const mark = join(target, 'proprietaire-fictif.json'), info = await lstat(mark);
+        if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 || await readFile(mark, 'utf8') !== ownerText) throw new Error('Cible fictive étrangère');
+        await strictRead(target, sys, true);
+      };
+      let targetExists = false;
+      try { await lstat(target); targetExists = true; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      const previousState = await stateValue();
+      if (previousState !== null && previousState !== stateText) throw new Error('Stockage fictif occupé');
+      if (!targetExists && previousState !== null) throw new Error('Cible fictive absente');
+      if (targetExists) {
+        await verifyTarget(); // Ne jamais réparer ni remplacer une cible inconnue.
+      } else {
+        const staging = await mkdtemp(join(root, 'preparation-verrouillee-'));
+        const v = vaults(staging, sys);
+        for (let i = 0; i < 4; i++) {
+          await writeOne(v, i, restored);
+          if (i === 0 && mode === 'partial') {
+            await writeFile(join(staging, 'mega-sessions.enc.tmp'), 'incomplet-fictif', { flag: 'wx' });
+            return 'partial'; // Le dossier partiel est conservé, pas réutilisé.
+          }
+        }
+        await strictRead(staging, sys);
+        await writeFile(join(staging, 'proprietaire-fictif.json'), ownerText, { flag: 'wx', mode: 0o600 });
+        await strictRead(staging, sys, true);
+        await rename(staging, target); // Exclusivité uniquement entre nos participants coopérants.
+        if (mode === 'apres-publication') process.exit(73);
+      }
+      if (previousState === null) await writeFile(stateFile, stateText, { flag: 'wx', mode: 0o600 });
+      if (await stateValue() !== stateText) throw new Error('Stockage fictif illisible');
+      await verifyTarget();
+      if (!jsonEqual(sourceBefore, await inventory(source))) throw new Error('Source fictive modifiée');
+      return 'success';
+    } finally { key.fill(0); }
+  } finally {
+    // Aucun autre participant du test ne déplace ou ne remplace ce verrou.
+    // Une sortie brutale saute ce bloc : verrou conservé pour examen.
+    if (initialized && await readFile(lock, 'utf8').catch(() => null) === token) await rm(lock);
+  }
+}
+
+function deadline(promise, milliseconds = 30000) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Essai fictif expiré')), milliseconds); })]).finally(() => clearTimeout(timer));
+}
+async function concurrencyScenarios() {
+  const start = (root, mode) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--locked-worker', root, mode], { timeout: 30000, stdio: 'pipe', windowsHide: true });
+  // Interruption dans un coffre : nouvelle préparation, aucune suppression de l'ancienne.
+  {
+    const lab = await exercise();
+    try {
+      assert.equal(start(lab.root, 'partial').status, 76);
+      const partials = (await readdir(lab.root)).filter(name => name.startsWith('preparation-verrouillee-'));
+      assert.equal(partials.length, 1);
+      const before = await inventory(join(lab.root, partials[0]));
+      assert.ok(before.some(([name]) => name === 'mega-sessions.enc.tmp'));
+      assert.equal(await inventory(join(lab.root, 'cible')), null);
+      assert.equal(start(lab.root, 'normal').status, 0);
+      assert.deepEqual(await inventory(join(lab.root, partials[0])), before);
+      const targetBefore = await inventory(join(lab.root, 'cible'));
+      assert.ok(targetBefore);
+      const stateBefore = await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8');
+      assert.deepEqual(JSON.parse(stateBefore), toSnapshot(expected).settings);
+      assert.equal(start(lab.root, 'normal').status, 0);
+      assert.deepEqual(await inventory(join(lab.root, 'cible')), targetBefore);
+      assert.equal(await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8'), stateBefore);
+      assert.deepEqual(await inventory(lab.source), lab.sourceBefore);
+    } finally { await rm(lab.root, { recursive: true, force: true }); }
+  }
+  // Deux processus vraiment simultanés ; le premier garde le verrou pendant le second.
+  {
+    const lab = await exercise();
+    let first;
+    try {
+      first = fork(fileURLToPath(import.meta.url), ['--locked-worker', lab.root, 'hold'], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+      const exit = once(first, 'exit');
+      const [message] = await deadline(once(first, 'message'));
+      assert.deepEqual(message, { event: 'verrou-acquis' });
+      const before = (await readdir(lab.root)).sort();
+      assert.equal(start(lab.root, 'normal').status, 75);
+      assert.deepEqual((await readdir(lab.root)).sort(), before);
+      assert.equal(await inventory(join(lab.root, 'cible')), null);
+      first.send('continuer');
+      const [code] = await deadline(exit); assert.equal(code, 0);
+      const target = await inventory(join(lab.root, 'cible')); assert.ok(target);
+      const stateBefore = await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8');
+      assert.deepEqual(JSON.parse(stateBefore), toSnapshot(expected).settings);
+      assert.equal(start(lab.root, 'normal').status, 0);
+      assert.deepEqual(await inventory(join(lab.root, 'cible')), target);
+      assert.equal(await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8'), stateBefore);
+      assert.deepEqual(await inventory(lab.source), lab.sourceBefore);
+    } finally {
+      if (first && first.exitCode === null && first.signalCode === null) { const exited = once(first, 'exit'); first.kill(); await deadline(exited).catch(() => {}); }
+      await rm(lab.root, { recursive: true, force: true });
+    }
+  }
+  // Verrou orphelin après arrêt brutal : on conserve et on bloque, pas de forçage.
+  for (const mode of ['abrupt', 'apres-publication']) {
+    const lab = await exercise();
+    try {
+      assert.equal(start(lab.root, mode).status, 73);
+      const lockBefore = await readFile(join(lab.root, 'verrou-fictif.lock'), 'utf8');
+      const targetBefore = await inventory(join(lab.root, 'cible'));
+      const stateBefore = await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8').catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+      assert.equal(start(lab.root, 'normal').status, 75);
+      assert.equal(await readFile(join(lab.root, 'verrou-fictif.lock'), 'utf8'), lockBefore);
+      assert.deepEqual(await inventory(join(lab.root, 'cible')), targetBefore);
+      assert.equal(await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8').catch(e => { if (e.code === 'ENOENT') return null; throw e; }), stateBefore);
+      assert.deepEqual(await inventory(lab.source), lab.sourceBefore);
+    } finally { await rm(lab.root, { recursive: true, force: true }); }
+  }
+  // Cibles préexistantes inconnues : aucun écrasement.
+  for (const occupied of ['coffres', 'coffres-incomplets', 'dossier-vide', 'stockage', 'stockage-identique']) {
+    const lab = await exercise();
+    try {
+      const isVault = occupied === 'coffres' || occupied === 'coffres-incomplets' || occupied === 'dossier-vide';
+      if (isVault) {
+        await mkdir(join(lab.root, 'cible'));
+        if (occupied === 'coffres') await writeFile(join(lab.root, 'cible', 'sentinelle-fictive.txt'), 'intact');
+        if (occupied === 'coffres-incomplets') await writeFile(join(lab.root, 'cible', 'google-accounts.enc.tmp'), 'incomplet-fictif');
+      } else await writeFile(join(lab.root, 'stockage-cible-fictif.json'), occupied === 'stockage' ? 'sentinelle-fictive' : JSON.stringify(toSnapshot(expected).settings));
+      const before = isVault ? await inventory(join(lab.root, 'cible')) : await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8');
+      assert.equal(start(lab.root, 'normal').status, 1);
+      assert.deepEqual(isVault ? await inventory(join(lab.root, 'cible')) : await readFile(join(lab.root, 'stockage-cible-fictif.json'), 'utf8'), before, occupied);
+      assert.deepEqual(await inventory(lab.source), lab.sourceBefore);
+    } finally { await rm(lab.root, { recursive: true, force: true }); }
+  }
+  console.log('✔ Préparation incomplète conservée ; reprise fictive dans un nouveau dossier');
+  console.log('✔ Deux processus concurrents : un seul participant actif ; verrou orphelin conservé et refusé');
 }
 
 async function exercise() {
@@ -199,8 +369,12 @@ async function run() {
   }
   console.log('✔ Reprise fictive : six points d’interruption de processus, relance et répétition sans écrasement');
   console.log('✔ Archive tronquée ou modifiée, mauvaise clé, cible occupée ou incomplète : refus et fichiers préservés');
+  await concurrencyScenarios();
 }
-if (process.argv[2] === '--worker') {
+if (process.argv[2] === '--locked-worker') {
+  try { const result = await lockedWorker(process.argv[3], process.argv[4]); process.exitCode = result === 'busy' ? 75 : result === 'partial' ? 76 : 0; }
+  catch { process.exitCode = 1; }
+} else if (process.argv[2] === '--worker') {
   try { await worker(process.argv[3], process.argv[4], process.argv[5] === 'wrong'); }
   catch { process.exitCode = 1; } // Aucun contenu de coffre ni clé dans les journaux.
 } else await run();
