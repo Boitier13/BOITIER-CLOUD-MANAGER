@@ -18,6 +18,7 @@ on:
       - 'desktop/test/backup-boot-lock.mjs'
       - 'desktop/test/backup-data-guard.mjs'
       - 'desktop/test/backup-stability.mjs'
+      - 'desktop/test/backup-generation.mjs'
       - 'desktop/boot.ts'
       - 'desktop/main.ts'
       - 'desktop/log.ts'
