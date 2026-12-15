@@ -609,3 +609,33 @@ aux données en dehors de cette protection. Le chemin et l'ordre de démarrage d
 vrai BOITIER posent encore des questions. Ni ces essais ni le prototype
 graphique ne constituent une migration réelle ou une garantie de sessions
 valides ; la fenêtre ne détecte ni ne verrouille BOITIER installé.
+
+## Ordre de démarrage BOITIER face au verrou : essai isolé
+
+Un nouveau bundle **réservé à la CI**, exclu du portable, reprend les fichiers
+`boot.ts`, `main.ts`, `log.ts` et `paths.ts` actuels. Les services, fenêtres et
+accès fournisseurs y sont remplacés par des stubs interdits ; `whenReady` est
+neutralisé. Le chemin `appData` est redirigé vers un dossier temporaire fictif,
+et les profils Electron sont également inventés. Le vrai programme installé
+n'est ni lancé ni sondé.
+
+Sur le runner Windows, un processus fictif conserve le verrou Electron. Une
+exécution isolée du code de démarrage, avec le même profil, écrit d'abord dans
+son journal fictif, puis voit le verrou refusé et s'arrête après ses tentatives.
+Le coffre témoin fictif reste identique. Ce résultat montre que le refus du
+verrou **n'empêche pas toute écriture préalable**, même sans ouvrir de fenêtre.
+
+Un second cas donne volontairement au code de démarrage un autre profil
+Electron mais le même `appData` fictif. Il obtient son propre verrou et écrit
+dans le même journal fictif alors que le premier verrou est détenu. Ce montage
+est construit pour l'essai ; il ne prouve pas que le PC utilisateur présente
+cette configuration. Le résultat interdit simplement de supposer qu'un verrou
+Electron protège par lui-même tous les accès possibles à un même dossier.
+
+Les tests locaux contrôlent aussi les six tentatives et l'ordre des opérations
+avec un Electron simulé. Ils vérifient que le bundle CI n'importe aucun module
+réseau ou fournisseur et que son point d'entrée est exclu du portable. Ces
+constats ne fournissent pas encore de protocole sûr pour une sauvegarde réelle :
+il faut traiter le journal écrit avant verrou, les chemins réellement utilisés,
+les applications ou versions non coopérantes et les modifications concurrentes,
+sans fermer BOITIER de force ni présumer de l'état de ses données.
