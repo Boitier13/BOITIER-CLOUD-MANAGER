@@ -237,6 +237,12 @@ async function crossProfileRoot(input: string): Promise<string> {
   return root;
 }
 
+/** Exige exactement le stockage inventé du laboratoire, sans repli par défaut. */
+export function requireFictionalClosedStorage(raw: string | null): string {
+  if (raw !== fictionalCombinedSourceState()) throw new Error('Stockage source fictif invalide.');
+  return raw;
+}
+
 /** Reconstitue uniquement les fixtures depuis une copie fermée créée par la CI. */
 export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null, kind: 'complete' | 'partial' | 'truncated' = 'complete'): Promise<void> {
   if (kind !== 'complete' && kind !== 'partial' && kind !== 'truncated') throw new Error('Scénario fictif invalide.');
@@ -250,10 +256,11 @@ export async function archiveFictionalClosedCopy(directory: string, system: Loca
   const info = await lstat(copy);
   const actual = await realpath(copy);
   if (!info.isDirectory() || info.isSymbolicLink() || dirname(actual).toLowerCase() !== privateActual.toLowerCase()) throw new Error('Copie fictive interdite.');
+  const checkedRaw = requireFictionalClosedStorage(raw);
   const before = await inventory(copy);
   const data = await readExactFictionalVaultFiles(copy, system);
-  if (!equal(data, fixture()) || raw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Copie fictive invalide.');
-  const local = JSON.parse(raw) as CombinedState;
+  if (!equal(data, fixture()) || checkedRaw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Copie fictive invalide.');
+  const local = JSON.parse(checkedRaw) as CombinedState;
   preflightFictionalCombinedState(data, local);
   const key = createRecoveryKey();
   const archive = sealTestSnapshot(combinedSnapshot(data, local), key);

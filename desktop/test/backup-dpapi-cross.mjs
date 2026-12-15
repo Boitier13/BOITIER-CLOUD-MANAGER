@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runFictionalCrossProfileLab, archiveFictionalClosedCopy, verifyFictionalCombinedDemo, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
+import { runFictionalCrossProfileLab, archiveFictionalClosedCopy, requireFictionalClosedStorage, verifyFictionalCombinedDemo, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
 import { createRecoveryKey, openTestSnapshot } from '../backup-prototype/memory.ts';
 
 function system() {
@@ -55,7 +55,11 @@ try {
   assert.deepEqual(await readFile(join(truncated, 'google-accounts.enc')), half);
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
   await cp(join(root, 'coffres-source-fictifs'), join(root, 'copie-protegee-fictive', 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
-  await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, 'réglages-étrangers'), /Copie fictive invalide/);
+  for (const raw of [null, '{stockage-fictif-invalide', '{}']) {
+    assert.throws(() => requireFictionalClosedStorage(raw), /Stockage source fictif invalide/);
+    await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, raw), /Stockage source fictif invalide/);
+  }
+  assert.equal(requireFictionalClosedStorage(fictionalCombinedSourceState()), fictionalCombinedSourceState());
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
   await assert.rejects(archiveFictionalClosedCopy(root, b, sidA, fictionalCombinedSourceState()));
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });

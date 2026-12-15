@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { archiveFictionalClosedCopy, fictionalCombinedSourceState } from '../vault-lab.ts';
+import { archiveFictionalClosedCopy, requireFictionalClosedStorage } from '../vault-lab.ts';
 import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
 import { localFileKey } from './url-policy.ts';
 
@@ -14,10 +14,11 @@ try {
   if (dirname(root).toLowerCase() !== publicRoot.toLowerCase() || !/^BOITIER-DPAPI-FICTIF-[0-9a-f]{32}$/.test(basename(root)) || readFileSync(join(root, 'marqueur-fictif.txt'), 'utf8') !== 'BOITIER-DPAPI-CI-FICTIF-v1') throw new Error('Dossier fictif interdit.');
   const privateDir = join(root, 'copie-protegee-fictive'), privateInfo = lstatSync(privateDir);
   if (!privateInfo.isDirectory() || privateInfo.isSymbolicLink() || dirname(realpathSync(privateDir)).toLowerCase() !== root.toLowerCase()) throw new Error('Dossier fictif interdit.');
-  const profile = join(privateDir, 'electron-copie-fictif'), info = lstatSync(profile);
-  if (!info.isDirectory() || info.isSymbolicLink() || dirname(realpathSync(profile)).toLowerCase() !== realpathSync(privateDir).toLowerCase()) throw new Error('Profil fictif interdit.');
   const mode = process.argv[3] || 'normal';
-  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel', 'copie-tronquee', 'refus-tronque'].includes(mode)) throw new Error('Scenario fictif interdit.');
+  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel', 'copie-tronquee', 'refus-tronque', 'alterer-stockage', 'refus-stockage', 'refus-stockage-relecture'].includes(mode)) throw new Error('Scenario fictif interdit.');
+  const alteredStorage = mode === 'alterer-stockage' || mode === 'refus-stockage' || mode === 'refus-stockage-relecture';
+  const profile = join(privateDir, alteredStorage ? 'electron-stockage-altere-fictif' : 'electron-copie-fictif'), info = lstatSync(profile);
+  if (!info.isDirectory() || info.isSymbolicLink() || dirname(realpathSync(profile)).toLowerCase() !== realpathSync(privateDir).toLowerCase()) throw new Error('Profil fictif interdit.');
   const identity = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 10000, windowsHide: true }).match(/S-1-(?:[0-9]+-)*[0-9]+/)?.[0];
   const previous = JSON.parse(readFileSync(join(root, 'cle-et-identite-fictives.json'), 'utf8')) as { identity?: unknown };
   if (!identity || previous.identity !== identity) throw new Error('Identité source incorrecte.');
@@ -38,8 +39,29 @@ try {
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       window.webContents.on('will-navigate', event => event.preventDefault());
       await window.loadFile(page);
-      const raw = await window.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)})`) as string | null;
-      if (raw !== fictionalCombinedSourceState()) throw new Error('Stockage fictif invalide.');
+      const readStorage = () => window!.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)})`) as Promise<string | null>;
+      const raw = await readStorage();
+      const damaged = '{stockage-fictif-invalide';
+      if (mode === 'refus-stockage' || mode === 'refus-stockage-relecture') {
+        let refused = false;
+        try { requireFictionalClosedStorage(raw); }
+        catch (error) { refused = error instanceof Error && error.message === 'Stockage source fictif invalide.'; }
+        if (!refused || raw !== damaged || await readStorage() !== damaged) throw new Error('Stockage altéré non préservé.');
+        window.destroy();
+        writeFileSync(join(root, `verification-${mode}.ok`), 'OK-FICTIF', { flag: 'wx' });
+        app.quit();
+        return;
+      }
+      requireFictionalClosedStorage(raw);
+      if (mode === 'alterer-stockage') {
+        await window.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}, ${JSON.stringify(damaged)})`);
+        await session.defaultSession.flushStorageData();
+        if (await readStorage() !== damaged) throw new Error('Altération fictive absente.');
+        window.destroy();
+        writeFileSync(join(root, 'verification-alteration-stockage.ok'), 'OK-FICTIF', { flag: 'wx' });
+        app.quit();
+        return;
+      }
       if (mode === 'copie-partielle') {
         // Copier un seul coffre fictif puis sortir avant toute archive.
         const source = join(root, 'coffres-source-fictifs'), sourceInfo = lstatSync(source);

@@ -167,6 +167,23 @@ try {
   if (!(Test-Path -LiteralPath (Join-Path $private 'electron-copie-fictif/Local Storage/leveldb/CURRENT'))) { throw 'Stockage Chromium fictif absent.' }
   Test-PrivateCopyAccess 'stockage'
   $copyScript = Join-Path $root 'lecture-copie-fictive.cjs'
+  $phase = 'reglages fictifs alteres sur une copie separee'
+  Copy-Item -LiteralPath (Join-Path $root 'electron-source-fictif') -Destination (Join-Path $private 'electron-stockage-altere-fictif') -Recurse -ErrorAction Stop
+  if (!(Test-Path -LiteralPath (Join-Path $private 'electron-stockage-altere-fictif/Local Storage/leveldb/CURRENT'))) { throw 'Copie de stockage fictif absente.' }
+  Test-PrivateCopyAccess 'stockage-altere'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'alterer-stockage') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Alteration fictive expiree.' }
+  if ($copyProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-alteration-stockage.ok'))) { throw 'Alteration fictive non obtenue.' }
+  $phase = 'refus et relecture des reglages fictifs alteres'
+  foreach ($mode in @('refus-stockage', 'refus-stockage-relecture')) {
+    $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", $mode) -PassThru
+    if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Refus de stockage fictif expire.' }
+    if ($copyProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $root "verification-$mode.ok"))) { throw 'Stockage fictif altere non refuse.' }
+    if ((Test-Path -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin')) -or (Test-Path -LiteralPath (Join-Path $root 'cle-apres-fermeture.json'))) { throw 'Archive fictive prematuree.' }
+    if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant le refus.' }
+  }
+  Test-PrivateCopyAccess 'stockage-altere'
+  Test-PrivateCopyAccess 'stockage'
   $phase = 'interruption pendant copie des coffres fictifs'
   $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'copie-partielle') -PassThru
   if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Copie partielle fictive expiree.' }
@@ -240,6 +257,7 @@ try {
   Test-PrivateCopyAccess 'coffre-partiel'
   Test-PrivateCopyAccess 'coffre-tronque'
   Test-PrivateCopyAccess 'stockage'
+  Test-PrivateCopyAccess 'stockage-altere'
   if ((Get-TruncatedCopyDigest) -cne $truncatedBefore) { throw 'Copie tronquee fictive modifiee apres reprise.' }
   if (@(Get-ChildItem -LiteralPath $partial -File -Force).Count -ne 1 -or (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash -cne $partialHash) { throw 'Copie partielle fictive modifiee apres reprise.' }
   $phase = 'test du second profil Windows'
