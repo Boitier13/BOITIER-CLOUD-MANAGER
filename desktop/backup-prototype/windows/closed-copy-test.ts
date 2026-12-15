@@ -17,7 +17,7 @@ try {
   const profile = join(privateDir, 'electron-copie-fictif'), info = lstatSync(profile);
   if (!info.isDirectory() || info.isSymbolicLink() || dirname(realpathSync(profile)).toLowerCase() !== realpathSync(privateDir).toLowerCase()) throw new Error('Profil fictif interdit.');
   const mode = process.argv[3] || 'normal';
-  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel'].includes(mode)) throw new Error('Scenario fictif interdit.');
+  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel', 'copie-tronquee', 'refus-tronque'].includes(mode)) throw new Error('Scenario fictif interdit.');
   const identity = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 10000, windowsHide: true }).match(/S-1-(?:[0-9]+-)*[0-9]+/)?.[0];
   const previous = JSON.parse(readFileSync(join(root, 'cle-et-identite-fictives.json'), 'utf8')) as { identity?: unknown };
   if (!identity || previous.identity !== identity) throw new Error('Identité source incorrecte.');
@@ -53,6 +53,24 @@ try {
         app.exit(74);
         return;
       }
+      if (mode === 'copie-tronquee') {
+        // Trois coffres intacts, puis une moitié du quatrième : troncature simulée.
+        const source = join(root, 'coffres-source-fictifs'), sourceInfo = lstatSync(source);
+        if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink() || dirname(realpathSync(source)).toLowerCase() !== root.toLowerCase()) throw new Error('Source fictive interdite.');
+        const truncated = join(privateDir, 'coffres-tronques-fictifs');
+        mkdirSync(truncated);
+        for (const name of ['mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc', 'google-accounts.enc']) {
+          const file = join(source, name), fileInfo = lstatSync(file);
+          if (!fileInfo.isFile() || fileInfo.isSymbolicLink() || fileInfo.size < 64 || fileInfo.size > 2 * 1024 * 1024) throw new Error('Coffre fictif interdit.');
+          if (name === 'google-accounts.enc') {
+            const bytes = readFileSync(file);
+            writeFileSync(join(truncated, name), bytes.subarray(0, Math.floor(bytes.length / 2)), { flag: 'wx' });
+          } else copyFileSync(file, join(truncated, name), constants.COPYFILE_EXCL);
+        }
+        writeFileSync(join(root, 'verification-copie-tronquee.ok'), 'OK-FICTIF', { flag: 'wx' });
+        app.exit(75);
+        return;
+      }
       if (mode === 'interruption-fictive') {
         // Quitte sans nettoyage de la copie : aucune archive n'est encore créée.
         writeFileSync(join(root, 'verification-interruption-copie.ok'), 'OK-FICTIF', { flag: 'wx' });
@@ -60,6 +78,16 @@ try {
         return;
       }
       const system = { protect: (plain: string) => safeStorage.encryptString(plain), unprotect: (cipher: Buffer) => { try { return safeStorage.decryptString(cipher); } catch { return null; } } };
+      if (mode === 'refus-tronque') {
+        let refused = false;
+        try { await archiveFictionalClosedCopy(root, system, identity, raw, 'truncated'); }
+        catch (error) { refused = error instanceof Error && error.message === 'Coffre fictif indéchiffrable.'; }
+        if (!refused) throw new Error('Coffre tronqué non refusé.');
+        window.destroy();
+        writeFileSync(join(root, 'verification-refus-tronque.ok'), 'OK-FICTIF', { flag: 'wx' });
+        app.quit();
+        return;
+      }
       if (mode === 'refus-partiel') {
         let refused = false;
         try { await archiveFictionalClosedCopy(root, system, identity, raw, 'partial'); }

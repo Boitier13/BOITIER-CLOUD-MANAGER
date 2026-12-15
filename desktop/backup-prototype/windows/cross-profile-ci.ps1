@@ -184,6 +184,31 @@ try {
   if (Test-Path -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin')) { throw 'Archive prematuree fictive.' }
   if (@(Get-ChildItem -LiteralPath $partial -File -Force).Count -ne 1 -or (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash -cne $partialHash) { throw 'Copie partielle fictive modifiee.' }
   if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie partielle.' }
+  $phase = 'troncature simulee de coffre fictif'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'copie-tronquee') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Copie tronquee fictive expiree.' }
+  if ($copyProcess.ExitCode -ne 75 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-copie-tronquee.ok'))) { throw 'Copie tronquee fictive absente.' }
+  $truncated = Join-Path $private 'coffres-tronques-fictifs'
+  $truncatedFile = Join-Path $truncated 'google-accounts.enc'
+  $originalFile = Join-Path $root 'coffres-source-fictifs/google-accounts.enc'
+  if ((Get-Item -LiteralPath $truncatedFile).Length -le 0 -or (Get-Item -LiteralPath $truncatedFile).Length -ge (Get-Item -LiteralPath $originalFile).Length) { throw 'Troncature fictive absente.' }
+  function Get-TruncatedCopyDigest {
+    $entries = @(Get-ChildItem -LiteralPath $truncated -File -Force | Sort-Object Name)
+    if ($entries.Count -ne 4) { throw 'Inventaire tronque fictif incorrect.' }
+    return (($entries | ForEach-Object { $_.Name + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }) -join '|')
+  }
+  $truncatedBefore = Get-TruncatedCopyDigest
+  foreach ($name in @('mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc')) {
+    if ((Get-FileHash -LiteralPath (Join-Path $truncated $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $root "coffres-source-fictifs/$name") -Algorithm SHA256).Hash) { throw 'Coffre temoin fictif modifie.' }
+  }
+  Test-PrivateCopyAccess 'coffre-tronque'
+  $phase = 'refus de coffre fictif tronque'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'refus-tronque') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Refus coffre tronque expire.' }
+  if ($copyProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-refus-tronque.ok'))) { throw 'Coffre tronque non refuse.' }
+  if (Test-Path -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin')) { throw 'Archive prematuree fictive.' }
+  if ((Get-TruncatedCopyDigest) -cne $truncatedBefore -or (Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Copie tronquee ou source fictive modifiee.' }
+  Test-PrivateCopyAccess 'coffre-tronque'
   $phase = 'nouvelle copie complete fictive'
   Copy-Item -LiteralPath (Join-Path $root 'coffres-source-fictifs') -Destination (Join-Path $private 'coffres-copie-fictifs') -Recurse -ErrorAction Stop
   if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie.' }
@@ -213,7 +238,9 @@ try {
   Move-Item -LiteralPath (Join-Path $root 'cle-apres-fermeture.json') -Destination (Join-Path $root 'cle-et-identite-fictives.json')
   Test-PrivateCopyAccess 'coffre'
   Test-PrivateCopyAccess 'coffre-partiel'
+  Test-PrivateCopyAccess 'coffre-tronque'
   Test-PrivateCopyAccess 'stockage'
+  if ((Get-TruncatedCopyDigest) -cne $truncatedBefore) { throw 'Copie tronquee fictive modifiee apres reprise.' }
   if (@(Get-ChildItem -LiteralPath $partial -File -Force).Count -ne 1 -or (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash -cne $partialHash) { throw 'Copie partielle fictive modifiee apres reprise.' }
   $phase = 'test du second profil Windows'
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.

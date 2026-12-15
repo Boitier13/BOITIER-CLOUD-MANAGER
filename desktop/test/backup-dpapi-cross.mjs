@@ -47,6 +47,13 @@ try {
   assert.deepEqual(await readdir(partial), ['google-accounts.enc']);
   assert.deepEqual(await readFile(join(partial, 'google-accounts.enc')), single);
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
+  const truncated = join(root, 'copie-protegee-fictive', 'coffres-tronques-fictifs');
+  await cp(join(root, 'coffres-source-fictifs'), truncated, { recursive: true, errorOnExist: true, force: false });
+  const half = single.subarray(0, Math.floor(single.length / 2));
+  await writeFile(join(truncated, 'google-accounts.enc'), half);
+  await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, fictionalCombinedSourceState(), 'truncated'), /Coffre fictif indéchiffrable/);
+  assert.deepEqual(await readFile(join(truncated, 'google-accounts.enc')), half);
+  await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
   await cp(join(root, 'coffres-source-fictifs'), join(root, 'copie-protegee-fictive', 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
   await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, 'réglages-étrangers'), /Copie fictive invalide/);
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
