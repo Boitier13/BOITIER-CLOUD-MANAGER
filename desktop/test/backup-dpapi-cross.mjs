@@ -38,7 +38,8 @@ try {
     await assert.rejects(stat(join(root, 'coffres-cible-fictifs')), { code: 'ENOENT' });
   });
   assert.equal(sourceCheckpoints, 1);
-  await cp(join(root, 'coffres-source-fictifs'), join(root, 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
+  await mkdir(join(root, 'copie-protegee-fictive'));
+  await cp(join(root, 'coffres-source-fictifs'), join(root, 'copie-protegee-fictive', 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
   await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, 'réglages-étrangers'), /Copie fictive invalide/);
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
   await assert.rejects(archiveFictionalClosedCopy(root, b, sidA, fictionalCombinedSourceState()));

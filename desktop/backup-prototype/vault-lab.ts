@@ -241,10 +241,14 @@ async function crossProfileRoot(input: string): Promise<string> {
 export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null): Promise<void> {
   if (!/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Identité fictive invalide.');
   const root = await crossProfileRoot(directory);
-  const copy = join(root, 'coffres-copie-fictifs');
+  const privateDir = join(root, 'copie-protegee-fictive');
+  const privateInfo = await lstat(privateDir);
+  const privateActual = await realpath(privateDir);
+  if (!privateInfo.isDirectory() || privateInfo.isSymbolicLink() || dirname(privateActual).toLowerCase() !== root.toLowerCase()) throw new Error('Dossier fictif interdit.');
+  const copy = join(privateDir, 'coffres-copie-fictifs');
   const info = await lstat(copy);
   const actual = await realpath(copy);
-  if (!info.isDirectory() || info.isSymbolicLink() || dirname(actual).toLowerCase() !== root.toLowerCase()) throw new Error('Copie fictive interdite.');
+  if (!info.isDirectory() || info.isSymbolicLink() || dirname(actual).toLowerCase() !== privateActual.toLowerCase()) throw new Error('Copie fictive interdite.');
   const before = await inventory(copy);
   const data = await readExactFictionalVaultFiles(copy, system);
   if (!equal(data, fixture()) || raw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Copie fictive invalide.');

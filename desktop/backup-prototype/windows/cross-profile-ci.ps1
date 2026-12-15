@@ -10,7 +10,7 @@ $createdUser = $false
 $createdRoot = $false
 $cleanupFailure = $false
 $phase = 'préparation du laboratoire'
-$first = $null; $second = $null; $resume = $null; $copyProcess = $null
+$first = $null; $second = $null; $resume = $null; $copyProcess = $null; $accessProbe = $null
 # Uniquement les marqueurs du dossier fictif créé ci-dessous.
 function Wait-FictionalMarker([string]$name, $process) {
   $deadline = [DateTime]::UtcNow.AddSeconds(75)
@@ -97,6 +97,7 @@ try {
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $userName -ErrorAction Stop
   }
   $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+  if ($currentSid -eq $localSid -or (@(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop) | Where-Object { $_.SID -eq $localSid })) { throw 'Identite de test invalide.' }
   $acl = [System.Security.AccessControl.DirectorySecurity]::new()
   $acl.SetAccessRuleProtection($true, $false)
   $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -112,6 +113,7 @@ try {
   Copy-Item -LiteralPath 'node_modules/electron/dist' -Destination (Join-Path $root 'electron') -Recurse
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/dpapi-cross-test.cjs' -Destination (Join-Path $root 'test-fictif.cjs')
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/closed-copy-test.cjs' -Destination (Join-Path $root 'lecture-copie-fictive.cjs')
+  Copy-Item -LiteralPath 'desktop/backup-prototype/windows/private-copy-cross-probe.ps1' -Destination (Join-Path $root 'sonde-privee-fictive.ps1')
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/startup-renderer-test.js' -Destination (Join-Path $root 'test-demarrage-fictif.js')
   $exe = Join-Path $root 'electron/electron.exe'
   $script = Join-Path $root 'test-fictif.cjs'
@@ -136,11 +138,46 @@ try {
     return ($records -join '|')
   }
   $closedBefore = Get-ClosedSourceDigest
-  Copy-Item -LiteralPath (Join-Path $root 'electron-source-fictif') -Destination (Join-Path $root 'electron-copie-fictif') -Recurse -ErrorAction Stop
-  Copy-Item -LiteralPath (Join-Path $root 'coffres-source-fictifs') -Destination (Join-Path $root 'coffres-copie-fictifs') -Recurse -ErrorAction Stop
+  $credential = [System.Management.Automation.PSCredential]::new(".\$userName", $password)
+  $private = Join-Path $root 'copie-protegee-fictive'
+  New-Item -ItemType Directory -Path $private -ErrorAction Stop | Out-Null
+  $privateAcl = [System.Security.AccessControl.DirectorySecurity]::new()
+  $privateAcl.SetAccessRuleProtection($true, $false)
+  foreach ($sid in @($currentSid, [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))) {
+    $privateAcl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', $inherit, $propagation, $allow))
+  }
+  Set-Acl -LiteralPath $private -AclObject $privateAcl
+  if (!(Get-Acl -LiteralPath $private).AreAccessRulesProtected) { throw 'Heritage du dossier fictif actif.' }
+  function Test-PrivateCopyAccess([string]$mode) {
+    $helper = Join-Path $root 'sonde-privee-fictive.ps1'
+    $ps = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $argsForProbe = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "`"$helper`"", '-Root', "`"$root`"", '-ExpectedSid', $localSid.Value, '-Mode', $mode)
+    $oldTemp = $env:TEMP; $oldTmp = $env:TMP
+    try {
+      $env:TEMP = $root; $env:TMP = $root
+      $script:accessProbe = Start-Process -FilePath $ps -ArgumentList $argsForProbe -Credential $credential -LoadUserProfile -PassThru
+    } finally { $env:TEMP = $oldTemp; $env:TMP = $oldTmp }
+    if (!$script:accessProbe.WaitForExit(60000)) { $script:accessProbe.Kill(); throw 'Sonde privee fictive expiree.' }
+    if ($script:accessProbe.ExitCode -ne 0) { throw "Sonde privee fictive echouee ($($script:accessProbe.ExitCode))." }
+    $script:accessProbe = $null
+  }
+  $phase = 'protection avant copie fictive'
+  Test-PrivateCopyAccess 'liste'
+  Copy-Item -LiteralPath (Join-Path $root 'electron-source-fictif') -Destination (Join-Path $private 'electron-copie-fictif') -Recurse -ErrorAction Stop
+  Copy-Item -LiteralPath (Join-Path $root 'coffres-source-fictifs') -Destination (Join-Path $private 'coffres-copie-fictifs') -Recurse -ErrorAction Stop
   if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie.' }
-  $phase = 'lecture isolee et archive apres fermeture fictive'
+  Test-PrivateCopyAccess 'liste'
+  Test-PrivateCopyAccess 'coffre'
   $copyScript = Join-Path $root 'lecture-copie-fictive.cjs'
+  $phase = 'interruption simulee de lecture de la copie fictive'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'interruption-fictive') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Interruption fictive expiree.' }
+  if ($copyProcess.ExitCode -ne 73 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-interruption-copie.ok'))) { throw 'Interruption fictive non obtenue.' }
+  if (Test-Path -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin')) { throw 'Archive prematuree fictive.' }
+  if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee apres interruption.' }
+  Test-PrivateCopyAccess 'liste'
+  Test-PrivateCopyAccess 'coffre'
+  $phase = 'lecture isolee et archive apres fermeture fictive'
   $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"") -PassThru
   if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Lecture copie fictive expiree.' }
   if ($copyProcess.ExitCode -ne 0) { throw "Lecture copie fictive echouee ($($copyProcess.ExitCode))." }
@@ -152,8 +189,8 @@ try {
   Move-Item -LiteralPath (Join-Path $root 'cle-et-identite-fictives.json') -Destination (Join-Path $root 'cle-avant-fermeture.json')
   Move-Item -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin') -Destination (Join-Path $root 'archive-fictive.bin')
   Move-Item -LiteralPath (Join-Path $root 'cle-apres-fermeture.json') -Destination (Join-Path $root 'cle-et-identite-fictives.json')
+  Test-PrivateCopyAccess 'coffre'
   $phase = 'test du second profil Windows'
-  $credential = [System.Management.Automation.PSCredential]::new(".\$userName", $password)
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
   $previousTemp = $env:TEMP; $previousTmp = $env:TMP
   try {
@@ -200,7 +237,7 @@ try {
   throw 'Échec du test fictif entre deux profils Windows.'
 } finally {
   # Seulement les processus fictifs créés par ce script sur le runner jetable.
-  foreach ($process in @($first, $second, $resume, $copyProcess)) {
+  foreach ($process in @($first, $second, $resume, $copyProcess, $accessProbe)) {
     if ($null -ne $process) { $process.Refresh(); if (!$process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null } }
   }
   $credential = $null
