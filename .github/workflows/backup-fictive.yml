@@ -12,6 +12,7 @@ on:
       - 'desktop/test/backup-recovery.mjs'
       - 'desktop/test/backup-settings.mjs'
       - 'desktop/test/backup-guarded.mjs'
+      - 'desktop/test/backup-mockup.mjs'
       - 'desktop/test/backup-instance-ci.mjs'
       - 'src/store.tsx'
       - 'desktop/test/backup-dpapi-cross.mjs'

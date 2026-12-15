@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Maquette de sauvegarde fictive · BOITIER</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">B</span><span>BOITIER <small>CLOUD MANAGER</small></span></div><span class="top-label"><span class="dot"></span> MAQUETTE INDÉPENDANTE</span></header>
+<main class="wrap">
+  <div class="breadcrumb">ESPACE DE DÉMONSTRATION <span>/</span> SAUVEGARDE</div>
+  <div class="heading"><div><div class="eyebrow">VOTRE ESPACE, EN SÉCURITÉ</div><h1>Préparer ma sauvegarde</h1><p>Une idée du futur parcours, avec des données entièrement inventées.</p></div><div class="illustration" aria-hidden="true"><span>✦</span><strong>✓</strong></div></div>
+  <div class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong>Ceci est une maquette, pas une sauvegarde.</strong><p>Aucun compte réel n’est lu, aucun fichier n’est créé et aucun cloud n’est contacté. Ne saisis aucun secret.</p></div></div>
+  <div class="layout"><div class="main-column">
+    <section class="card"><div class="card-heading"><span class="step">01</span><div><h2>Contrôle avant de commencer</h2><p>Imagine que BOITIER est ouvert ou fermé pour voir ce qui se passerait.</p></div><span class="badge neutral">SIMULATION</span></div>
+      <div class="control-row"><div><strong>État simulé de BOITIER</strong><p>Ce choix ne détecte pas ton application installée.</p></div><div class="switches" role="group" aria-label="État fictif de BOITIER"><button type="button" id="app-closed" aria-pressed="true">Fermé</button><button type="button" id="app-open" aria-pressed="false">Ouvert</button></div></div>
+      <div class="control-status" id="guard-status" role="status" aria-live="polite"><span class="status-symbol">✓</span><div><strong>Contrôle fictif favorable</strong><p>Dans cette simulation, la préparation peut continuer.</p></div></div>
+      <p class="footnote">En situation réelle, un contrôle de fermeture seul ne suffirait pas : la protection dépendrait notamment du profil et des autres programmes.</p>
+    </section>
+    <section class="card"><div class="card-heading"><span class="step">02</span><div><h2>Contenu à inclure</h2><p>Voici ce que pourrait contenir une sauvegarde, sans les fichiers cloud.</p></div></div>
+      <label class="choice"><input id="accounts" type="checkbox" checked><span class="choice-icon" aria-hidden="true">▦</span><span class="choice-text"><strong>Connexions aux comptes</strong><small>27 comptes fictifs · les sessions pourraient demander une reconnexion</small></span><span class="choice-end">27</span></label>
+      <label class="choice"><input id="settings" type="checkbox" checked><span class="choice-icon purple" aria-hidden="true">⚙</span><span class="choice-text"><strong>Réglages et favoris</strong><small>Préférences fictives et 4 favoris fictifs</small></span><span class="choice-end">4</span></label>
+      <div class="provider-list" aria-label="Répartition des comptes fictifs"><span><i class="provider google"></i> Google <b>9</b></span><span><i class="provider mega"></i> MEGA <b>11</b></span><span><i class="provider shadow"></i> Shadow <b>4</b></span><span><i class="provider tera"></i> TeraBox <b>3</b></span></div>
+    </section>
+    <section class="card"><div class="card-heading"><span class="step">03</span><div><h2>Où conserver la sauvegarde ?</h2><p>Choisis une destination pour visualiser le parcours uniquement.</p></div></div>
+      <div class="destination-grid"><label class="destination"><input type="radio" name="destination" value="local" checked><span class="dest-icon" aria-hidden="true">▣</span><span><strong>Sur cet ordinateur</strong><small>Choisir un emplacement plus tard</small></span></label><label class="destination"><input type="radio" name="destination" value="drive"><span class="dest-icon drive" aria-hidden="true">△</span><span><strong>Google Drive principal</strong><small>Option envisagée, non connectée</small></span></label></div>
+      <div class="security"><span aria-hidden="true">◇</span><p><strong>Protection prévue :</strong> une sauvegarde chiffrée et une clé conservée séparément. Cette maquette ne chiffre ni n’enregistre rien.</p></div>
+    </section>
+  </div><aside class="sidebar"><div class="summary card"><div class="summary-top"><h2>Récapitulatif fictif</h2><span class="badge neutral">APERÇU</span></div><p>Ce que tu as choisi dans cette maquette.</p><div class="summary-divider"></div><div class="summary-row"><span>Comptes</span><strong id="summary-accounts">27 fictifs</strong></div><div class="summary-row"><span>Réglages et favoris</span><strong id="summary-settings">Inclus</strong></div><div class="summary-row"><span>Destination envisagée</span><strong id="summary-destination">Cet ordinateur</strong></div><div class="summary-divider"></div><div class="summary-note"><span aria-hidden="true">✦</span> Aucun fichier réel ne sera créé.</div><button type="button" id="simulate" class="primary">Simuler la préparation <span aria-hidden="true">→</span></button><div id="result" class="result" role="status" aria-live="polite">Choisis tes options, puis lance la simulation.</div></div><div class="help"><div class="help-icon" aria-hidden="true">?</div><div><strong>À retenir</strong><p>Une sauvegarde de connexions ne copie pas les fichiers cloud et ne garantit pas que les sessions restent valides.</p></div></div></aside></div>
+  <footer>BOITIER · DÉMONSTRATION FICTIVE <span>Fonctionne sans accès aux comptes</span></footer>
+</main>
+</body></html>

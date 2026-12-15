@@ -339,3 +339,18 @@ la sécurité face aux autres profils, programmes ou versions installées. Ce n'
 pas une restauration transactionnelle, un test de réinstallation ni une garantie
 sur les sessions réelles. Il n'est pas relié à BOITIER ni inclus dans le
 portable fictif ; aucun compte réel ou fichier personnel n'est accepté.
+
+## Maquette séparée du parcours de sauvegarde
+
+`mockup/index.html` présente une interface autonome, distincte de l'application
+fictive Electron. Elle permet de choisir des éléments et une destination
+**envisagée**, puis de simuler les deux états « ouvert » et « fermé ». Ces
+états sont choisis à la main : ils ne détectent pas BOITIER et ne demandent
+aucun verrou. Le bouton ne crée aucune archive, ne vérifie aucun compte et ne
+contacte aucun service ; il affiche uniquement le résultat de la simulation.
+La maquette n'accepte pas de secrets et n'utilise ni stockage navigateur ni
+réseau applicatif. Elle ne fait pas partie du portable existant.
+
+Pour la consulter localement, ouvrir `mockup/index.html` dans un navigateur ou
+servir exclusivement ce dossier via un serveur statique local. Les contrôles
+sont testés par `desktop/test/backup-mockup.mjs` et `npm run backup:test`.
