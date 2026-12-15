@@ -164,13 +164,32 @@ try {
   $phase = 'protection avant copie fictive'
   Test-PrivateCopyAccess 'liste'
   Copy-Item -LiteralPath (Join-Path $root 'electron-source-fictif') -Destination (Join-Path $private 'electron-copie-fictif') -Recurse -ErrorAction Stop
+  if (!(Test-Path -LiteralPath (Join-Path $private 'electron-copie-fictif/Local Storage/leveldb/CURRENT'))) { throw 'Stockage Chromium fictif absent.' }
+  Test-PrivateCopyAccess 'stockage'
+  $copyScript = Join-Path $root 'lecture-copie-fictive.cjs'
+  $phase = 'interruption pendant copie des coffres fictifs'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'copie-partielle') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Copie partielle fictive expiree.' }
+  if ($copyProcess.ExitCode -ne 74 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-copie-partielle.ok'))) { throw 'Copie partielle fictive absente.' }
+  $partial = Join-Path $private 'coffres-partiels-fictifs'
+  $partialFile = Join-Path $partial 'google-accounts.enc'
+  $partialFiles = @(Get-ChildItem -LiteralPath $partial -File -Force)
+  if ($partialFiles.Count -ne 1 -or $partialFiles[0].Name -cne 'google-accounts.enc') { throw 'Copie partielle fictive incorrecte.' }
+  $partialHash = (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash
+  Test-PrivateCopyAccess 'coffre-partiel'
+  $phase = 'refus de la copie partielle fictive'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'refus-partiel') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Refus copie partielle expire.' }
+  if ($copyProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-refus-partiel.ok'))) { throw 'Copie partielle non refusee.' }
+  if (Test-Path -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin')) { throw 'Archive prematuree fictive.' }
+  if (@(Get-ChildItem -LiteralPath $partial -File -Force).Count -ne 1 -or (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash -cne $partialHash) { throw 'Copie partielle fictive modifiee.' }
+  if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie partielle.' }
+  $phase = 'nouvelle copie complete fictive'
   Copy-Item -LiteralPath (Join-Path $root 'coffres-source-fictifs') -Destination (Join-Path $private 'coffres-copie-fictifs') -Recurse -ErrorAction Stop
   if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant la copie.' }
   Test-PrivateCopyAccess 'liste'
   Test-PrivateCopyAccess 'coffre'
-  if (!(Test-Path -LiteralPath (Join-Path $private 'electron-copie-fictif/Local Storage/leveldb/CURRENT'))) { throw 'Stockage Chromium fictif absent.' }
   Test-PrivateCopyAccess 'stockage'
-  $copyScript = Join-Path $root 'lecture-copie-fictive.cjs'
   $phase = 'interruption simulee de lecture de la copie fictive'
   $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'interruption-fictive') -PassThru
   if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Interruption fictive expiree.' }
@@ -193,7 +212,9 @@ try {
   Move-Item -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin') -Destination (Join-Path $root 'archive-fictive.bin')
   Move-Item -LiteralPath (Join-Path $root 'cle-apres-fermeture.json') -Destination (Join-Path $root 'cle-et-identite-fictives.json')
   Test-PrivateCopyAccess 'coffre'
+  Test-PrivateCopyAccess 'coffre-partiel'
   Test-PrivateCopyAccess 'stockage'
+  if (@(Get-ChildItem -LiteralPath $partial -File -Force).Count -ne 1 -or (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash -cne $partialHash) { throw 'Copie partielle fictive modifiee apres reprise.' }
   $phase = 'test du second profil Windows'
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
   $previousTemp = $env:TEMP; $previousTmp = $env:TMP

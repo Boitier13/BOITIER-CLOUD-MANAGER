@@ -39,6 +39,14 @@ try {
   });
   assert.equal(sourceCheckpoints, 1);
   await mkdir(join(root, 'copie-protegee-fictive'));
+  const partial = join(root, 'copie-protegee-fictive', 'coffres-partiels-fictifs');
+  await mkdir(partial);
+  const single = await readFile(join(root, 'coffres-source-fictifs', 'google-accounts.enc'));
+  await writeFile(join(partial, 'google-accounts.enc'), single, { flag: 'wx' });
+  await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, fictionalCombinedSourceState(), 'partial'), { code: 'ENOENT' });
+  assert.deepEqual(await readdir(partial), ['google-accounts.enc']);
+  assert.deepEqual(await readFile(join(partial, 'google-accounts.enc')), single);
+  await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
   await cp(join(root, 'coffres-source-fictifs'), join(root, 'copie-protegee-fictive', 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
   await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, 'réglages-étrangers'), /Copie fictive invalide/);
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });

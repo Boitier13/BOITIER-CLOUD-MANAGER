@@ -238,14 +238,15 @@ async function crossProfileRoot(input: string): Promise<string> {
 }
 
 /** Reconstitue uniquement les fixtures depuis une copie fermée créée par la CI. */
-export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null): Promise<void> {
+export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null, kind: 'complete' | 'partial' = 'complete'): Promise<void> {
+  if (kind !== 'complete' && kind !== 'partial') throw new Error('Scénario fictif invalide.');
   if (!/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Identité fictive invalide.');
   const root = await crossProfileRoot(directory);
   const privateDir = join(root, 'copie-protegee-fictive');
   const privateInfo = await lstat(privateDir);
   const privateActual = await realpath(privateDir);
   if (!privateInfo.isDirectory() || privateInfo.isSymbolicLink() || dirname(privateActual).toLowerCase() !== root.toLowerCase()) throw new Error('Dossier fictif interdit.');
-  const copy = join(privateDir, 'coffres-copie-fictifs');
+  const copy = join(privateDir, kind === 'partial' ? 'coffres-partiels-fictifs' : 'coffres-copie-fictifs');
   const info = await lstat(copy);
   const actual = await realpath(copy);
   if (!info.isDirectory() || info.isSymbolicLink() || dirname(actual).toLowerCase() !== privateActual.toLowerCase()) throw new Error('Copie fictive interdite.');

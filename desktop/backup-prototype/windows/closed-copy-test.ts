@@ -1,7 +1,7 @@
 /** Lecture CI Windows UNIQUEMENT des copies de profils et coffres inventés. */
 import { app, BrowserWindow, safeStorage, session } from 'electron';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { archiveFictionalClosedCopy, fictionalCombinedSourceState } from '../vault-lab.ts';
@@ -16,8 +16,8 @@ try {
   if (!privateInfo.isDirectory() || privateInfo.isSymbolicLink() || dirname(realpathSync(privateDir)).toLowerCase() !== root.toLowerCase()) throw new Error('Dossier fictif interdit.');
   const profile = join(privateDir, 'electron-copie-fictif'), info = lstatSync(profile);
   if (!info.isDirectory() || info.isSymbolicLink() || dirname(realpathSync(profile)).toLowerCase() !== realpathSync(privateDir).toLowerCase()) throw new Error('Profil fictif interdit.');
-  const interruption = process.argv[3] === 'interruption-fictive';
-  if (process.argv[3] && !interruption) throw new Error('Scenario fictif interdit.');
+  const mode = process.argv[3] || 'normal';
+  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel'].includes(mode)) throw new Error('Scenario fictif interdit.');
   const identity = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 10000, windowsHide: true }).match(/S-1-(?:[0-9]+-)*[0-9]+/)?.[0];
   const previous = JSON.parse(readFileSync(join(root, 'cle-et-identite-fictives.json'), 'utf8')) as { identity?: unknown };
   if (!identity || previous.identity !== identity) throw new Error('Identité source incorrecte.');
@@ -40,13 +40,36 @@ try {
       await window.loadFile(page);
       const raw = await window.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)})`) as string | null;
       if (raw !== fictionalCombinedSourceState()) throw new Error('Stockage fictif invalide.');
-      if (interruption) {
+      if (mode === 'copie-partielle') {
+        // Copier un seul coffre fictif puis sortir avant toute archive.
+        const source = join(root, 'coffres-source-fictifs'), sourceInfo = lstatSync(source);
+        if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink() || dirname(realpathSync(source)).toLowerCase() !== root.toLowerCase()) throw new Error('Source fictive interdite.');
+        const file = join(source, 'google-accounts.enc'), fileInfo = lstatSync(file);
+        if (!fileInfo.isFile() || fileInfo.isSymbolicLink() || fileInfo.size <= 0 || fileInfo.size > 2 * 1024 * 1024) throw new Error('Coffre fictif interdit.');
+        const partial = join(privateDir, 'coffres-partiels-fictifs');
+        mkdirSync(partial);
+        copyFileSync(file, join(partial, 'google-accounts.enc'), constants.COPYFILE_EXCL);
+        writeFileSync(join(root, 'verification-copie-partielle.ok'), 'OK-FICTIF', { flag: 'wx' });
+        app.exit(74);
+        return;
+      }
+      if (mode === 'interruption-fictive') {
         // Quitte sans nettoyage de la copie : aucune archive n'est encore créée.
         writeFileSync(join(root, 'verification-interruption-copie.ok'), 'OK-FICTIF', { flag: 'wx' });
         app.exit(73);
         return;
       }
       const system = { protect: (plain: string) => safeStorage.encryptString(plain), unprotect: (cipher: Buffer) => { try { return safeStorage.decryptString(cipher); } catch { return null; } } };
+      if (mode === 'refus-partiel') {
+        let refused = false;
+        try { await archiveFictionalClosedCopy(root, system, identity, raw, 'partial'); }
+        catch (error) { refused = (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+        if (!refused) throw new Error('Copie partielle non refusée.');
+        window.destroy();
+        writeFileSync(join(root, 'verification-refus-partiel.ok'), 'OK-FICTIF', { flag: 'wx' });
+        app.quit();
+        return;
+      }
       await archiveFictionalClosedCopy(root, system, identity, raw);
       window.destroy();
       writeFileSync(join(root, 'verification-copie-fermee.ok'), 'OK-FICTIF', { flag: 'wx' });
