@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, mkdtemp, mkdir, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { writeFictionalFile, verifyFictionalFile } from '../backup-prototype/files.ts';
 import { runInNewContext } from 'node:vm';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -24,33 +26,69 @@ const other = fakeSnapshot();
 other.accounts[0].label = 'autre compte';
 assert.throws(() => verifyDemo(foreignKey, sealTestSnapshot(other, foreignKey).toString('base64')));
 
-// Vérifie le parcours de la fenêtre dans un DOM isolé, sans Electron ni réseau.
+// Parcours interface et vrai fichier fictif, dans un dossier temporaire isolé.
 const root = new URL('../backup-prototype/windows/', import.meta.url);
 const html = await readFile(new URL('index.html', root), 'utf8');
 const renderer = await readFile(new URL('renderer.js', root), 'utf8');
-const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'file:///fictif/index.html' });
-dom.window.fictif = { create: async () => createDemo(), verify: async (key, archive) => {
-  try { return { ok: true, ...verifyDemo(key, archive) }; } catch { return { ok: false }; }
-}, saveFile: async () => ({status: 'saved', name: 'fichier-fictif.bcmtest'}), readFile: async () => ({status: 'verified', count: 27}) };
-dom.window.eval(renderer);
-dom.window.document.querySelector('#create').click();
-await new Promise((resolve) => setImmediate(resolve));
-assert.ok(dom.window.document.querySelector('#key').value);
-assert.ok(dom.window.document.querySelector('#archive').value);
-dom.window.document.querySelector('#verify').click();
-await new Promise((resolve) => setImmediate(resolve));
-assert.match(dom.window.document.querySelector('#result').textContent, /27 comptes fictifs vérifiés/);
-dom.window.document.querySelector('#save-file').click();
-await new Promise((resolve) => setImmediate(resolve));
-assert.match(dom.window.document.querySelector('#save-result').textContent, /Fichier fictif enregistré/);
-dom.window.document.querySelector('#read-file').click();
-await new Promise((resolve) => setImmediate(resolve));
-assert.match(dom.window.document.querySelector('#read-result').textContent, /27 comptes fictifs relus/);
-dom.window.document.querySelector('#key').value = createRecoveryKey();
-dom.window.document.querySelector('#verify').click();
-await new Promise((resolve) => setImmediate(resolve));
-assert.match(dom.window.document.querySelector('#result').textContent, /Clé incorrecte/);
-dom.window.close();
+const testDir = await mkdtemp(join(tmpdir(), 'BOITIER-UI-FICTIVE-'));
+try {
+  const forbidden = join(testDir, 'forbidden'), output = join(testDir, 'output');
+  await mkdir(forbidden); await mkdir(output);
+  let file;
+  let calls = 0;
+  const bridge = { create: async () => { calls++; return createDemo(); }, verify: async (key, archive) => {
+    try { return { ok: true, ...verifyDemo(key, archive) }; } catch { return { ok: false }; }
+  }, saveFile: async (key, archive) => {
+    const saved = await writeFictionalFile(output, key, archive, [forbidden]);
+    file = join(output, saved.name);
+    return { status: 'saved', name: saved.name };
+  }, readFile: async key => {
+    try { return { status: 'verified', ...(await verifyFictionalFile(file, key, [forbidden])) }; }
+    catch { return { status: 'invalid' }; }
+  } };
+  const makeDom = () => {
+    const d = new JSDOM(html, { runScripts: 'outside-only', url: 'file:///fictif/index.html' });
+    d.window.fictif = bridge; d.window.eval(renderer); return d;
+  };
+  const waitFor = async predicate => {
+    for (let i = 0; i < 100 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(predicate(), 'action de l’interface fictive expirée');
+  };
+  const dom = makeDom(), doc = dom.window.document, id = name => doc.getElementById(name);
+  assert.match(html, /ne vérifie ni ne verrouille BOITIER/);
+  assert.match(html, /Favoris[\s\S]*Non inclus/);
+  assert.match(html, /Google Drive principal[\s\S]*Pas encore disponible/);
+  assert.equal((await readdir(output)).length, 0);
+  id('app-open').click();
+  assert.equal(id('create').disabled, true);
+  id('create').click();
+  assert.equal(calls, 0);
+  id('app-closed').click();
+  id('create').click();
+  await waitFor(() => /créé en mémoire/.test(id('result').textContent));
+  const savedKey = id('key').value;
+  assert.ok(savedKey);
+  assert.equal((await readdir(output)).length, 0);
+  id('verify').click();
+  await waitFor(() => /27 comptes fictifs vérifiés/.test(id('result').textContent));
+  id('key').value = createRecoveryKey();
+  id('verify').click();
+  await waitFor(() => /Clé incorrecte/.test(id('result').textContent));
+  id('key').value = savedKey;
+  id('save-file').click();
+  await waitFor(() => /Fichier fictif enregistré/.test(id('save-result').textContent));
+  assert.equal((await readdir(output)).length, 1);
+  dom.window.close();
+  // Une nouvelle fenêtre n'a pas d'archive en mémoire, mais relit le fichier.
+  const reopened = makeDom(), doc2 = reopened.window.document;
+  doc2.getElementById('key').value = createRecoveryKey();
+  doc2.getElementById('read-file').click();
+  await waitFor(() => /incorrecte/.test(doc2.getElementById('read-result').textContent));
+  doc2.getElementById('key').value = savedKey;
+  doc2.getElementById('read-file').click();
+  await waitFor(() => /27 comptes fictifs relus/.test(doc2.getElementById('read-result').textContent));
+  reopened.window.close();
+} finally { await rm(testDir, { recursive: true, force: true }); }
 
 // Lance le bundle principal avec Electron simulé, sans lire les vrais profils.
 const bundle = await readFile(new URL('dist/main.cjs', root), 'utf8');

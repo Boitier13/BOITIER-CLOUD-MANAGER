@@ -31,9 +31,9 @@ void app.whenReady().then(() => {
   });
   ses.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   const win = new BrowserWindow({
-    width: 880, height: 830, minWidth: 650, minHeight: 600,
+    width: 1120, height: 850, minWidth: 650, minHeight: 600,
     title: 'BOITIER — Essai de sauvegarde fictive',
-    backgroundColor: '#111827',
+    backgroundColor: '#f5f7fb',
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, devTools: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -85,7 +85,17 @@ void app.whenReady().then(() => {
           const bad = await window.fictif.verify('cle-invalide', sample.archive);
           let networkBlocked = false;
           try { await fetch('https://example.invalid/'); } catch { networkBlocked = true; }
-          return good.ok === true && good.count === 27 && bad.ok === false && networkBlocked;
+          const get = id => document.getElementById(id);
+          get('app-open').click();
+          const blocked = get('create').disabled;
+          get('app-closed').click();
+          get('create').click();
+          for (let i = 0; i < 100 && !get('key').value; i++) await new Promise(resolve => setTimeout(resolve, 50));
+          const uiCreated = !!get('key').value && get('result').textContent.includes('créé en mémoire');
+          get('verify').click();
+          for (let i = 0; i < 100 && !get('result').textContent.includes('27 comptes fictifs vérifiés'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+          const uiVerified = get('result').textContent.includes('27 comptes fictifs vérifiés');
+          return good.ok === true && good.count === 27 && bad.ok === false && networkBlocked && blocked && uiCreated && uiVerified;
         })()`).catch(() => { app.exit(6); return null; });
         if (ok === null) return;
         if (ok !== true) { app.exit(3); return; }

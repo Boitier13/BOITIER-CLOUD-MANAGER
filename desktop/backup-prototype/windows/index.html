@@ -2,24 +2,29 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'; img-src 'none'">
 <title>BOITIER — Essai de sauvegarde fictive</title><link rel="stylesheet" href="style.css"></head>
-<body><main>
-<div class="tag">PROTOTYPE SÉPARÉ · HORS LIGNE</div>
-<h1>Essai de sauvegarde fictive</h1>
-<p>Une démonstration avec 27 comptes inventés : 9 Google, 11 MEGA, 4 Shadow et 3 TeraBox. Aucun service cloud n’est contacté.</p>
-<div class="notice"><strong>Ce n’est pas une sauvegarde de tes comptes.</strong> Ne saisis aucun mot de passe, clé ou jeton réel ici. Cet essai ne lit pas ton BOITIER installé et ne restaure aucun compte.</div>
-<section><h2>1. Créer un essai</h2><p>Une clé et une sauvegarde fictives sont créées uniquement dans cette fenêtre.</p>
-<button id="create" type="button">Créer la sauvegarde fictive</button></section>
-<section><h2>2. Vérifier l’essai</h2>
-<label for="key">Clé fictive</label><input id="key" type="text" autocomplete="off" spellcheck="false" placeholder="La clé fictive apparaîtra ici">
-<label for="archive">Sauvegarde fictive chiffrée</label><textarea id="archive" rows="5" spellcheck="false" placeholder="La sauvegarde fictive apparaîtra ici"></textarea>
-<button id="verify" type="button">Vérifier la sauvegarde fictive</button>
-<p id="result" role="status" aria-live="polite"></p></section>
-<section><h2>3. Enregistrer et relire un fichier fictif</h2>
-<p>Choisis un dossier pour créer un fichier de test. Aucun fichier existant ne sera remplacé.</p>
-<button id="save-file" type="button">Enregistrer le fichier fictif…</button>
-<p id="save-result" role="status" aria-live="polite"></p>
-<p>Pour relire le fichier, conserve la clé fictive affichée plus haut. Après fermeture, tu pourras la recopier ici avant de sélectionner le fichier.</p>
-<button id="read-file" type="button">Relire un fichier fictif…</button>
-<p id="read-result" role="status" aria-live="polite"></p></section>
-<p class="small">Le fichier fictif n’est créé qu’après ton choix. Rien n’est envoyé par ce programme ; une synchronisation Windows éventuelle reste indépendante. À la fermeture, le contenu de cette fenêtre disparaît, mais le fichier créé reste dans le dossier choisi. Windows peut conserver des données techniques temporaires.</p>
+<body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">B</span><span>BOITIER <small>CLOUD MANAGER</small></span></div><span class="top-label"><span class="dot"></span> PROTOTYPE INDÉPENDANT</span></header>
+<main class="wrap">
+<div class="breadcrumb">ESPACE DE DÉMONSTRATION <span>/</span> SAUVEGARDE FICTIVE</div>
+<div class="heading"><div><div class="eyebrow">UN ESSAI SÉPARÉ, HORS LIGNE</div><h1>Préparer ma sauvegarde</h1><p>Crée et relis un fichier chiffré contenant uniquement des données inventées.</p></div><div class="illustration" aria-hidden="true"><span>✦</span><strong>✓</strong></div></div>
+<div class="notice warning"><span class="notice-icon" aria-hidden="true">i</span><div><strong>Ce n’est pas une sauvegarde de tes comptes.</strong><p>Ne saisis aucun mot de passe, jeton ou clé réelle. Cette application ne lit pas ton BOITIER installé et ne restaure aucun compte.</p></div></div>
+<div class="layout"><div class="main-column">
+<section class="card"><div class="card-heading"><span class="step">01</span><div><h2>Contrôle avant de commencer</h2><p>Essaie les deux états pour comprendre le futur parcours.</p></div><span class="badge neutral">SIMULATION</span></div>
+<div class="control-row"><div><strong>État simulé de BOITIER</strong><p>Ce choix ne détecte pas ton application installée.</p></div><div class="switches" role="group" aria-label="État fictif de BOITIER"><button type="button" id="app-closed" aria-pressed="true">Fermé</button><button type="button" id="app-open" aria-pressed="false">Ouvert</button></div></div>
+<div class="control-status" id="guard-status" role="status" aria-live="polite"><span class="status-symbol">✓</span><div><strong>Contrôle fictif favorable</strong><p>Dans cette simulation, l’essai peut continuer.</p></div></div>
+<p class="footnote">Ce bouton est une illustration : il ne vérifie ni ne verrouille BOITIER. Il ne garantit pas l’absence de conflit en situation réelle.</p></section>
+<section class="card"><div class="card-heading"><span class="step">02</span><div><h2>Contenu de l’essai</h2><p>Pour cette version, le contenu fictif est fixe et ne peut pas être modifié.</p></div></div>
+<div class="choice disabled-choice"><span class="choice-icon" aria-hidden="true">▦</span><span class="choice-text"><strong>27 comptes inventés</strong><small>Des identifiants et données fictifs, sans connexion aux fournisseurs.</small></span><span class="choice-end">27</span></div>
+<div class="choice disabled-choice"><span class="choice-icon purple" aria-hidden="true">⚙</span><span class="choice-text"><strong>Quelques réglages inventés</strong><small>Thème, échelle, dossier de téléchargement et organisation.</small></span><span class="choice-end">FIXE</span></div>
+<div class="provider-list" aria-label="Répartition des comptes fictifs"><span><i class="provider google"></i> Google <b>9</b></span><span><i class="provider mega"></i> MEGA <b>11</b></span><span><i class="provider shadow"></i> Shadow <b>4</b></span><span><i class="provider tera"></i> TeraBox <b>3</b></span></div>
+<p class="footnote">Les favoris et le choix du contenu ne sont pas inclus dans ce fichier de démonstration.</p></section>
+<section class="card"><div class="card-heading"><span class="step">03</span><div><h2>Créer et relire le fichier fictif</h2><p>Le fichier n’est créé qu’après ton choix explicite d’un dossier.</p></div></div>
+<div class="destination-grid"><div class="destination"><span class="dest-icon" aria-hidden="true">▣</span><span><strong>Sur cet ordinateur</strong><small>Enregistrement disponible pour cet essai</small></span></div><div class="destination unavailable"><span class="dest-icon drive" aria-hidden="true">△</span><span><strong>Google Drive principal</strong><small>Pas encore disponible ni connecté</small></span></div></div>
+<div class="security"><span aria-hidden="true">◇</span><p><strong>Clé fictive :</strong> conserve-la séparément si tu souhaites relire ce fichier après fermeture. Sans elle, l’essai ne pourra pas être relu.</p></div>
+<label for="key" class="key-label">Clé de récupération fictive</label><input id="key" class="key-input" type="text" autocomplete="off" spellcheck="false" placeholder="Créée ici ou à recopier pour relire l’essai">
+<p class="key-help">La clé change à chaque nouvelle création. Avant de créer un autre essai, conserve celle du fichier précédent si tu veux le relire.</p>
+<div class="action-group"><button id="create" class="primary" type="button">Créer l’essai fictif</button><button id="verify" type="button">Vérifier en mémoire</button><button id="save-file" type="button">Enregistrer le fichier fictif…</button><button id="read-file" type="button">Relire un fichier fictif…</button></div>
+<p id="result" class="feedback" role="status" aria-live="polite"></p><p id="save-result" class="feedback" role="status" aria-live="polite"></p><p id="read-result" class="feedback" role="status" aria-live="polite"></p>
+<p class="footnote">Le fichier <strong>.bcmtest</strong> reste dans le dossier choisi après fermeture. Windows ou un logiciel de synchronisation peut en conserver une copie indépendamment de cet essai. Un échec d’écriture peut laisser un fichier incomplet.</p></section>
+</div><aside class="sidebar"><div class="summary card"><div class="summary-top"><h2>Récapitulatif de l’essai</h2><span class="badge neutral">FICTIF</span></div><p>Le contenu de ce prototype est prédéfini.</p><div class="summary-divider"></div><div class="summary-row"><span>Comptes</span><strong>27 fictifs</strong></div><div class="summary-row"><span>Réglages</span><strong>Quelques valeurs fictives</strong></div><div class="summary-row"><span>Favoris</span><strong>Non inclus</strong></div><div class="summary-row"><span>Destination</span><strong>Fichier local choisi</strong></div><div class="summary-divider"></div><div class="summary-note"><span aria-hidden="true">✦</span> Aucun fichier cloud n’est copié.</div></div><div class="help"><div class="help-icon" aria-hidden="true">?</div><div><strong>À retenir</strong><p>Même une future sauvegarde réelle ne garantirait pas que les sessions restent valides après réinstallation.</p></div></div></aside></div>
+<footer>BOITIER · DÉMONSTRATION FICTIVE <span>Fonctionne sans accès aux comptes</span></footer>
 </main><script src="renderer.js"></script></body></html>

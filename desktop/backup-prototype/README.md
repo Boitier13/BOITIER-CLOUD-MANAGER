@@ -354,3 +354,21 @@ réseau applicatif. Elle ne fait pas partie du portable existant.
 Pour la consulter localement, ouvrir `mockup/index.html` dans un navigateur ou
 servir exclusivement ce dossier via un serveur statique local. Les contrôles
 sont testés par `desktop/test/backup-mockup.mjs` et `npm run backup:test`.
+
+## Interface validée reliée à l'essai Electron
+
+L'application Windows fictive utilise désormais une présentation proche de la
+maquette, reliée aux opérations `create`, `verify`, `saveFile` et `readFile`
+déjà isolées. L'état ouvert/fermé est toujours **simulé** dans l'interface :
+il bloque les boutons localement mais ne détecte ni ne verrouille BOITIER. Le
+parcours Electron sous verrou du laboratoire reste un test CI distinct.
+
+Le fichier de cet essai contient un jeu fixe de 27 comptes et quelques réglages
+inventés ; les favoris et les choix de contenu ne sont pas dans ce format.
+Google Drive est affiché comme indisponible et aucun service cloud n'est
+contacté. Une clé fictive aléatoire apparaît à chaque création ; le fichier
+chiffré n'est écrit qu'après choix d'un dossier et la clé doit être conservée
+séparément pour sa relecture. Chaque création génère une nouvelle clé. Les tests
+exercent aussi une nouvelle fenêtre avec la clé du fichier précédent, et une
+mauvaise clé. Cet essai ne restaure aucun compte et n'est pas destiné aux données
+réelles ; une synchronisation du dossier choisi peut copier le fichier.
