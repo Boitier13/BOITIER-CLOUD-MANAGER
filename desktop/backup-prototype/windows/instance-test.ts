@@ -1,6 +1,6 @@
 /** CI Windows : uniquement des processus Electron et profils inventés. */
 import { app } from 'electron';
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -40,15 +40,17 @@ try {
       // Uniquement ce processus fictif ; la fermeture est demandée par son parent CI.
       app.on('window-all-closed', () => {});
       void app.whenReady().then(() => {
-        flag(`pret-${phase}.ok`);
-        process.stdin.setEncoding('utf8');
-        process.stdin.on('data', (chunk: string) => {
-          if (chunk.trim() !== 'FIN-FICTIVE') return;
+        // Electron Windows peut ne pas recevoir le stdin du processus parent.
+        // Surveille uniquement un marqueur créé par l'orchestrateur de test.
+        const stopFile = join(root, `stop-${phase}.ok`);
+        const watcher = watch(root, () => {
+          if (!existsSync(stopFile) || readFileSync(stopFile, 'utf8') !== 'FIN-FICTIVE') return;
+          watcher.close();
           flag(`ferme-${phase}.ok`);
           app.releaseSingleInstanceLock();
           app.quit();
         });
-        process.stdin.resume();
+        flag(`pret-${phase}.ok`);
         setTimeout(() => app.exit(5), 60000).unref();
       }).catch(() => app.exit(6));
     }

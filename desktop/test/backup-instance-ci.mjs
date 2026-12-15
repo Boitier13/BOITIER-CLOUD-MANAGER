@@ -44,7 +44,7 @@ async function expectExit(process, code = 0) { const result = await timeout(proc
 async function probe(mode, phase) { const process = start(mode, phase); await expectExit(process); assert.equal(await readFile(join(root, `${mode === 'probe-busy' ? 'refus' : mode}-${phase}.ok`), 'utf8'), 'OK-FICTIF'); }
 async function stop(process, phase) {
   assert.equal(process.child.exitCode, null);
-  process.child.stdin.end('FIN-FICTIVE\n');
+  await writeFile(join(root, `stop-${phase}.ok`), 'FIN-FICTIVE', { flag: 'wx' });
   await expectExit(process);
   assert.equal(await readFile(join(root, `ferme-${phase}.ok`), 'utf8'), 'OK-FICTIF');
 }
