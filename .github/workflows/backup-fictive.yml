@@ -22,6 +22,7 @@ on:
       - 'desktop/test/backup-quiescence.mjs'
       - 'desktop/test/backup-process-observation.mjs'
       - 'desktop/test/backup-store-guard-ci.mjs'
+      - 'desktop/test/backup-startup-policy.mjs'
       - 'desktop/boot.ts'
       - 'desktop/main.ts'
       - 'desktop/log.ts'

@@ -3,16 +3,18 @@
 import React, { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { StoreProvider, useStore } from '../../../src/store.tsx';
+import { decideFictionalStartup } from './fictional-startup-policy.ts';
 
 const key = 'boitier-cloud-manager:v1';
 const expected = window.__etatAttenduFictif;
 const mode = window.__modeTestFictif;
-if (typeof expected !== 'string' || !['sans-garde', 'avec-garde'].includes(mode)) throw new Error('Test fictif requis.');
+if (typeof expected !== 'string' || !['sans-garde', 'avec-garde', 'schema-garde'].includes(mode)) throw new Error('Test fictif requis.');
 const raw = localStorage.getItem(key);
 window.__statutFictif = 'verification';
-if (mode === 'avec-garde' && raw !== expected) {
-  // Ne pas monter le Store réel ni écrire quoi que ce soit pour cette fixture.
-  window.__statutFictif = 'refuse';
+const decision = mode === 'schema-garde' ? decideFictionalStartup(raw, window.__coffresFictifs, window.__nouvelleInstallationConfirmee === true) : null;
+if ((mode === 'avec-garde' && raw !== expected) || (mode === 'schema-garde' && (decision === 'block' || decision === 'ask-new'))) {
+  // Ne pas monter le Store réel ni écrire quoi que ce soit sur ces cas fictifs.
+  window.__statutFictif = decision === 'ask-new' ? 'confirmation' : 'refuse';
 } else {
   function Capture() {
     const { state } = useStore();

@@ -4,7 +4,8 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fictionalCombinedSourceState } from '../vault-lab.ts';
+import { fictionalCombinedSourceState, prepareFictionalGoogleStartup } from '../vault-lab.ts';
+import type { FakeVaultObservation } from './fictional-startup-policy.ts';
 import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
 import { localFileKey } from './url-policy.ts';
 
@@ -50,11 +51,16 @@ try {
       };
       const get = (w: BrowserWindow) => w.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)})`) as Promise<string | null>;
       const set = (w: BrowserWindow, raw: string) => w.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}, ${JSON.stringify(raw)})`) as Promise<void>;
-      const launch = async (w: BrowserWindow, mode: 'avec-garde' | 'sans-garde') => {
-        await w.webContents.executeJavaScript(`window.__etatAttenduFictif = ${JSON.stringify(fictionalCombinedSourceState())}; window.__modeTestFictif = ${JSON.stringify(mode)};`);
+      type Account = { id: string; provider: 'gdrive' | 'mega' | 'shadow' | 'terabox'; email: string; name: string; googleId?: string; megaId?: string; shadowId?: string; teraboxId?: string };
+      type Sample = { accounts: Account[]; favorites: Array<{ accountId: string }>; downloads: Array<{ accountId: string }>; explorer: { accountId: string }; settings: { theme: string; textScale: number } };
+      const prepared = JSON.parse(prepareFictionalGoogleStartup()) as Sample;
+      const idFields = { gdrive: 'googleId', mega: 'megaId', shadow: 'shadowId', terabox: 'teraboxId' } as const;
+      const invented: FakeVaultObservation = { status: 'invented', entries: prepared.accounts.map(a => ({ provider: a.provider, id: a[idFields[a.provider]] ?? a.id, email: a.email })) };
+      const launch = async (w: BrowserWindow, mode: 'avec-garde' | 'sans-garde' | 'schema-garde', facts: FakeVaultObservation = { status: 'unknown' }, confirmed = false) => {
+        await w.webContents.executeJavaScript(`window.__etatAttenduFictif = ${JSON.stringify(fictionalCombinedSourceState())}; window.__modeTestFictif = ${JSON.stringify(mode)}; window.__coffresFictifs = ${JSON.stringify(facts)}; window.__nouvelleInstallationConfirmee = ${JSON.stringify(confirmed)};`);
         await w.webContents.executeJavaScript(bundle);
       };
-      const inspect = (w: BrowserWindow, duration: number) => w.webContents.executeJavaScript(`new Promise(resolve => setTimeout(() => resolve({ status: window.__statutFictif, state: window.__etatObserveFictif || null, raw: localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}) }), ${duration}))`) as Promise<{ status: string; state: { accounts: unknown[]; favorites: unknown[] } | null; raw: string | null }>;
+      const inspect = (w: BrowserWindow, duration: number) => w.webContents.executeJavaScript(`new Promise(resolve => setTimeout(() => resolve({ status: window.__statutFictif, state: window.__etatObserveFictif || null, raw: localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}) }), ${duration}))`) as Promise<{ status: string; state: Sample | null; raw: string | null }>;
       const invalid = '{stockage-fictif-invalide';
       // Référence : le vrai Store monté sur JSON illisible réécrit un état vide.
       phase = 11;
@@ -83,6 +89,52 @@ try {
       await set(good.w, fictionalCombinedSourceState()); await launch(good.w, 'avec-garde');
       const accepted = await inspect(good.w, 1500);
       if (accepted.status !== 'montage' || !accepted.state || accepted.state.accounts.length !== 27 || accepted.state.favorites.length !== 4) throw new Error('Fixture fictive non chargée.');
+      // Les faits sur les coffres ci-dessous sont injectés par le test, pas
+      // découverts sur le système. Une absence vérifiée est seulement simulée.
+      phase = 15;
+      const brokenFavorite = structuredClone(prepared);
+      brokenFavorite.favorites[0].accountId = 'absent-fictif';
+      const stolen = structuredClone(prepared);
+      const oldId = stolen.accounts[0].id, stolenId = 'mega-real-identifiant-vole-fictif';
+      stolen.accounts[0].id = stolenId;
+      for (const item of [...stolen.favorites, ...stolen.downloads]) if (item.accountId === oldId) item.accountId = stolenId;
+      if (stolen.explorer.accountId === oldId) stolen.explorer.accountId = stolenId;
+      const cases: Array<{ label: string; raw: string | null; facts: FakeVaultObservation; status: 'refuse' | 'confirmation' }> = [
+        { label: 'nouveau-non-confirme', raw: null, facts: { status: 'empty' }, status: 'confirmation' },
+        { label: 'coffres-inconnus', raw: null, facts: { status: 'unknown' }, status: 'refuse' },
+        { label: 'reglages-absents', raw: null, facts: invented, status: 'refuse' },
+        { label: 'json-invalide', raw: invalid, facts: invented, status: 'refuse' },
+        { label: 'json-autre', raw: '{}', facts: invented, status: 'refuse' },
+        { label: 'favori-incoherent', raw: JSON.stringify(brokenFavorite), facts: invented, status: 'refuse' },
+        { label: 'identifiant-vole', raw: JSON.stringify(stolen), facts: invented, status: 'refuse' },
+      ];
+      const pending = [];
+      for (const example of cases) {
+        const target = await make(`schema-${example.label}`);
+        if (example.raw !== null) await set(target.w, example.raw);
+        await launch(target.w, 'schema-garde', example.facts);
+        pending.push({ ...target, example, result: inspect(target.w, 1500) });
+      }
+      for (const target of pending) {
+        const result = await target.result;
+        if (result.status !== target.example.status || result.state !== null || result.raw !== target.example.raw) throw new Error('Précontrôle fictif incorrect.');
+        await target.ses.flushStorageData(); target.w.destroy();
+        const reopened = await make(`schema-${target.example.label}`);
+        if (await get(reopened.w) !== target.example.raw) throw new Error('Refus fictif non persistant.');
+      }
+      phase = 16;
+      const variant = structuredClone(prepared);
+      variant.settings.theme = 'dark'; variant.settings.textScale = 1;
+      variant.accounts[0].name = 'Nom fictif modifié';
+      const validVariant = await make('schema-variante');
+      await set(validVariant.w, JSON.stringify(variant)); await launch(validVariant.w, 'schema-garde', invented);
+      const variantResult = await inspect(validVariant.w, 1500);
+      if (variantResult.status !== 'montage' || !variantResult.state || variantResult.state.accounts.length !== 27 || variantResult.state.favorites.length !== 4 || variantResult.state.accounts[0].name !== 'Nom fictif modifié' || variantResult.state.settings.theme !== 'dark') throw new Error('Variante fictive rejetée.');
+      phase = 17;
+      const newProfile = await make('schema-nouveau-confirme');
+      await launch(newProfile.w, 'schema-garde', { status: 'empty' }, true);
+      const fresh = await inspect(newProfile.w, 1500);
+      if (fresh.status !== 'montage' || !fresh.state || fresh.state.accounts.length !== 0 || fresh.state.favorites.length !== 0) throw new Error('Premier lancement fictif échoué.');
       phase = 14;
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       writeFileSync(join(root, 'verification-store.ok'), 'OK-FICTIF', { flag: 'wx' });
