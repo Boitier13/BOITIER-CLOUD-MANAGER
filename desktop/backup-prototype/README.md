@@ -952,3 +952,31 @@ la copie quand il l'ouvre. Le vrai StoreProvider n'est pas lancé sur cette copi
 altérée. Le risque déjà observé de réécriture par défaut dans le vrai chargeur
 n'est donc pas corrigé par ce test, et aucune intervention sur l'installation
 utilisateur n'a eu lieu. [CI Windows 49673857243](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49673857243).
+
+## Vrai StoreProvider et contrôle préalable fictif dans Chromium
+
+Un bundle CI supplémentaire monte le `StoreProvider` actuel dans des partitions
+Chromium isolées, sans pont fournisseur et avec le réseau bloqué. Dans une
+partition de référence, une valeur `localStorage` fictive contenant un JSON
+invalide est fournie au vrai Store : après son montage, le test observe son
+remplacement par un état vide. Cela confirme dans Chromium le risque déjà
+observé séparément en DOM simulé ; ni l'application installée ni ses données ne
+sont utilisées.
+
+Dans trois autres partitions fictives, un contrôle placé **avant le montage**
+refuse respectivement le JSON invalide, une valeur absente et un JSON différent
+de la fixture attendue. Le Store n'est alors pas monté, la valeur est inchangée
+après attente puis relecture après fermeture de la fenêtre. Un contrôle positif
+monte le vrai Store sur la fixture exacte et observe 27 comptes et quatre favoris.
+Les bundles de ce test sont exclus du portable ; le code du vrai Store n'a pas
+été modifié.
+
+Cette garde compare simplement à une fixture inventée : elle ne peut pas être
+utilisée sur les réglages réels et refuserait notamment une première installation
+sans valeur sauvegardée. Elle ne résout ni les variations légitimes de format,
+ni les réparations, ni les modifications concurrentes, ni les erreurs propres
+au stockage Chromium. Un dispositif réel exigerait une conception et des tests
+spécifiques sans écraser les données en cas d'incertitude. Les premières CI de
+ce test échouaient dans la validation du chemin temporaire ; l'utilisation du
+même montage que les essais existants a permis la réussite complète.
+[CI Windows 49677452632](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49677452632).
