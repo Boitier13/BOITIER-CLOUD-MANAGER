@@ -484,7 +484,7 @@ export async function runStrictFictionalVaultLab(system: LocalProtector, scenari
 // Associations inventées : l'identifiant d'interface n'est pas celui du coffre.
 type CombinedState = ReturnType<typeof fictionalLocalState>;
 type LinkedAccount = CombinedState['accounts'][number] & { googleId?: string; megaId?: string; shadowId?: string; teraboxId?: string };
-type CombinedScenario = 'success' | 'missing-link' | 'duplicate-link' | 'fallback-missing' | 'duplicate-app-id' | 'provider-mismatch' | 'orphan-favorite' | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
+type CombinedScenario = 'success' | 'missing-link' | 'duplicate-link' | 'fallback-missing' | 'duplicate-app-id' | 'stolen-google-id' | 'stolen-mega-id' | 'provider-mismatch' | 'orphan-favorite' | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
 
 /** Uniquement l'état synthétique de référence, sans aucune lecture externe. */
 export function fictionalCombinedSourceState(): string {
@@ -545,8 +545,23 @@ function validateFictionalLinks(data: FakeData, state: CombinedState): void {
   if (used.size !== 27 || state.favorites.some(f => !appIds.has(f.accountId)) || state.downloads.some(d => !appIds.has(d.accountId)) || !appIds.has(state.explorer.accountId)) throw new Error('Référence fictive sans compte.');
 }
 
-function combinedSnapshot(data: FakeData, state: CombinedState): TestSnapshot {
+/**
+ * Contrôle conservateur de ce jeu de laboratoire AVANT préparation de cible.
+ * Rejette les cas connus que normalizeAccounts() modifierait au chargement.
+ * Ce n'est pas une validation générale ni une correction des données réelles.
+ */
+function preflightFictionalCombinedState(data: FakeData, state: CombinedState): void {
   validateFictionalLinks(data, state);
+  for (const base of state.accounts) {
+    const account = base as LinkedAccount;
+    const rewrittenByLoader = (account.provider === 'gdrive' && account.id.startsWith('mega-real-') && !!account.googleId)
+      || (account.provider === 'mega' && account.id.startsWith('gdrive-real-') && !!account.megaId);
+    if (rewrittenByLoader) throw new Error('Identifiant fictif modifié par le chargeur.');
+  }
+}
+
+function combinedSnapshot(data: FakeData, state: CombinedState): TestSnapshot {
+  preflightFictionalCombinedState(data, state);
   const originals = snapshot(data);
   const entries = originals.accounts.map((item) => {
     const appAccount = state.accounts.find((a) => {
@@ -572,15 +587,15 @@ function decodeCombinedSnapshot(opened: TestSnapshot): { data: FakeData; state: 
   const data = decodeFakeSnapshot({ version: 1, accounts: items.map(e => e.item), settings: opened.settings });
   const meta = JSON.parse(opened.accounts[opened.accounts.length - 1].credential) as Omit<CombinedState, 'version' | 'accounts'>;
   const state: CombinedState = { version: 1, accounts: items.map(e => e.app), ...meta };
-  validateFictionalLinks(data, state);
+  preflightFictionalCombinedState(data, state);
   return { data, state };
 }
 
 /** Scénario fermé, seul un dossier temporaire créé par le test est manipulé. */
 export async function runFictionalCombinedLab(scenario: CombinedScenario = 'success', system?: LocalProtector): Promise<{
-  result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; counts: typeof counts; matchedFavorites: number; restoredState: string | null;
+  result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; counts: typeof counts; matchedFavorites: number; restoredState: string | null; blockedAt: string | null; targetPrepareStarted: boolean; preparationExists: boolean;
 }> {
-  const allowed: CombinedScenario[] = ['success', 'missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'];
+  const allowed: CombinedScenario[] = ['success', 'missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'];
   if (!allowed.includes(scenario)) throw new Error('Scénario fictif interdit.');
   const root = await mkdtemp(join(tmpdir(), 'boitier-combine-fictif-'));
   const source = join(root, 'source'), staging = join(root, 'preparation'), target = join(root, 'cible');
@@ -594,6 +609,15 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
     if (scenario === 'duplicate-link') (state.accounts[1] as LinkedAccount).googleId = (state.accounts[0] as LinkedAccount).googleId;
     if (scenario === 'fallback-missing') state.accounts[1].id = 'identifiant-inconnu-fictif';
     if (scenario === 'duplicate-app-id') state.accounts[1].id = state.accounts[0].id;
+    if (scenario === 'stolen-google-id' || scenario === 'stolen-mega-id') {
+      const index = scenario === 'stolen-google-id' ? 0 : 9;
+      const oldId = state.accounts[index].id;
+      const newId = scenario === 'stolen-google-id' ? 'mega-real-ancien-fictif' : 'gdrive-real-ancien-fictif';
+      state.accounts[index].id = newId;
+      state.favorites = state.favorites.map(f => f.accountId === oldId ? { ...f, accountId: newId } : f);
+      state.downloads = state.downloads.map(d => d.accountId === oldId ? { ...d, accountId: newId } : d);
+      if (state.explorer.accountId === oldId) state.explorer.accountId = newId;
+    }
     if (scenario === 'provider-mismatch') (state.accounts[0] as { source: string }).source = 'mega';
     if (scenario === 'orphan-favorite') state.favorites[0].accountId = 'compte-inconnu-fictif';
     const stateBefore = JSON.stringify(state), sourceBefore = await inventory(source);
@@ -602,8 +626,13 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
     let targetState: string | null = scenario === 'target-state-occupied' ? 'etat-existant-fictif' : null;
     const targetStateBefore = targetState;
     let result: 'success' | 'blocked' = 'blocked';
+    let phase = 'source';
+    let targetPrepareStarted = false;
     try {
       const data = await readExactFictionalVaultFiles(source, from);
+      phase = 'preflight';
+      preflightFictionalCombinedState(data, state);
+      phase = 'archive';
       const key = createRecoveryKey();
       const archive = sealTestSnapshot(combinedSnapshot(data, state), key);
       if (archive.includes(Buffer.from('fictif'))) throw new Error('Archive fictive non protégée.');
@@ -611,6 +640,8 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
       const recovered = decodeCombinedSnapshot(openTestSnapshot(archive, scenario === 'wrong-key' ? createRecoveryKey() : key));
       // Aucun remplacement de coffre ou de réglages cibles dans ce test.
       if (targetBefore !== null || targetState !== null) throw new Error('Cible fictive occupée.');
+      phase = 'preparation';
+      targetPrepareStarted = true;
       await mkdir(staging);
       let n = 0;
       const writer: LocalProtector = scenario === 'write-failure' ? { protect: text => ++n === 3 ? null : to.protect(text), unprotect: to.unprotect } : to;
@@ -626,9 +657,11 @@ export async function runFictionalCombinedLab(scenario: CombinedScenario = 'succ
     } catch { result = 'blocked'; }
     let targetAfter: Awaited<ReturnType<typeof inventory>> | null = null;
     try { targetAfter = await inventory(target); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    let preparationExists = false;
+    try { await lstat(staging); preparationExists = true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     return { result, sourceUnchanged: equal(sourceBefore, await inventory(source)) && stateBefore === JSON.stringify(state), destinationUnchanged: equal(targetBefore, targetAfter) && targetStateBefore === targetState,
       counts: result === 'success' ? counts : { google: 0, mega: 0, shadow: 0, terabox: 0 }, matchedFavorites: result === 'success' ? state.favorites.length : 0,
-      restoredState: result === 'success' ? targetState : null };
+      restoredState: result === 'success' ? targetState : null, blockedAt: result === 'success' ? null : phase, targetPrepareStarted, preparationExists };
   } finally { a.clear(); b.clear(); await rm(root, { recursive: true, force: true }); }
 }
 

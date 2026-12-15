@@ -424,3 +424,25 @@ l'utilisateur. Avant une migration réelle, il faudra traiter explicitement ces
 cas et bien d'autres, sans modifier ni supprimer de données à l'aveugle. Le
 laboratoire reste strictement limité à ses valeurs inventées et ne fournit pas de
 lecteur général des comptes réels.
+
+## Contrôle préalable de références uniquement fictives
+
+Le parcours combiné de laboratoire effectue maintenant un contrôle avant de
+chiffrer l'archive et avant de créer le dossier de préparation cible. Il refuse
+les liens coffre/compte absents ou en double, les identifiants applicatifs en
+double, les fournisseurs incohérents et les références fictives orphelines.
+Il refuse aussi les deux formes connues d'identifiant Google ou MEGA que le
+chargeur actuel réécrirait au chargement. Il ne corrige pas ces valeurs.
+
+Les tests comparent, pour les deux cas d'identifiants réécrits et le doublon, le
+comportement du vrai chargeur compilé en mémoire avec le refus du laboratoire.
+Ils vérifient indépendamment l'absence de dossier de préparation, l'absence de
+publication et l'état inchangé de la source et de la cible fictives. Le même
+jeu de scénarios est exécuté avec `safeStorage` sous Windows. Pour ces scénarios
+précis, le stockage cible est simulé en mémoire ; ce n'est pas un test d'écriture
+Chromium concurrente ou une transaction générale.
+
+Les règles du contrôle reproduisent seulement des comportements actuellement
+connus et peuvent devenir obsolètes si le chargeur change. Elles n'acceptent que
+les fixtures inventées de ce laboratoire et ne démontrent pas qu'une sauvegarde
+réelle serait sûre. Aucun compte ni répertoire utilisateur n'est lu ou modifié.

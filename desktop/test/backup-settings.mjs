@@ -104,21 +104,42 @@ assert.equal(normalized.accounts.length, 27);
 assert.equal(normalized.accounts[0].id, `gdrive-real-${stolen.accounts[0].googleId}`);
 assert.equal(normalized.favorites.length, 3);
 assert.ok(!normalized.favorites.some(f => f.accountId === stolenId));
+const stolenMega = JSON.parse(combined.restoredState);
+const oldMegaId = stolenMega.accounts[9].id;
+const badMegaId = 'gdrive-real-identifiant-vole-fictif';
+stolenMega.accounts[9].id = badMegaId;
+stolenMega.favorites = stolenMega.favorites.map(f => f.accountId === oldMegaId ? { ...f, accountId: badMegaId } : f);
+stored = JSON.stringify(stolenMega);
+const normalizedMega = load();
+assert.equal(normalizedMega.accounts.length, 27);
+assert.equal(normalizedMega.accounts[9].id, `mega-real-${stolenMega.accounts[9].megaId}`);
+assert.equal(normalizedMega.favorites.length, 3);
 // Un doublon d'identifiant applicatif peut quant à lui faire perdre un compte.
 const duplicateId = JSON.parse(combined.restoredState);
 duplicateId.accounts[1].id = duplicateId.accounts[0].id;
 stored = JSON.stringify(duplicateId);
 assert.equal(load().accounts.length, 26);
 
-for (const scenario of ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure']) {
+const blockedAtPreflight = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'];
+for (const scenario of [...blockedAtPreflight, 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure']) {
   const blocked = await runFictionalCombinedLab(scenario);
   assert.equal(blocked.result, 'blocked', scenario);
   assert.equal(blocked.sourceUnchanged, true, scenario);
   assert.equal(blocked.destinationUnchanged, true, scenario);
   assert.equal(blocked.restoredState, null, scenario);
   assert.equal(blocked.matchedFavorites, 0, scenario);
+  if (blockedAtPreflight.includes(scenario)) {
+    assert.equal(blocked.blockedAt, 'preflight', scenario);
+    assert.equal(blocked.targetPrepareStarted, false, scenario);
+    assert.equal(blocked.preparationExists, false, scenario);
+  }
 }
+assert.equal(combined.blockedAt, null);
+assert.equal(combined.targetPrepareStarted, true);
+assert.equal(combined.preparationExists, false); // la préparation fictive a été publiée
+
 await assert.rejects(runFictionalCombinedLab('../source-utilisateur'));
+console.log('✔ Contrôle préalable fictif : liens ambigus et identifiants réécrits refusés avant préparation cible');
 console.log('✔ Archive combinée : 27 comptes fictifs, identifiants conservés malgré variantes et adresse partagée, erreurs bloquées');
 console.log('✔ Réglages fictifs et références : archive chiffrée, cible occupée refusée, ancien chemin remis au dossier système');
 console.log('✔ Chargeur BOITIER actuel : 27 comptes fictifs ; normalisation et doublon fictifs peuvent perdre des références');
