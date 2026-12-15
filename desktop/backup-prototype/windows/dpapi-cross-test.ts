@@ -131,10 +131,10 @@ try {
         const beforeAnomalies = digestSources();
         let targetWrites = 0;
         const countedStore = { read: store.read, writeIfEmpty: async (raw: string) => { targetWrites++; return store.writeIfEmpty(raw); } };
-        const anomalies = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'] as const;
+        const anomalies = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'google-ambiguous-email'] as const;
         for (const [index, anomaly] of anomalies.entries()) {
           phase = 30 + index;
-          const expected = anomaly.startsWith('stolen-') ? 'Identifiant fictif modifié par le chargeur.' : anomaly === 'orphan-favorite' ? 'Référence fictive sans compte.' : 'Association fictive de compte invalide.';
+          const expected = anomaly === 'google-ambiguous-email' ? 'Adresse Google fictive ambiguë au démarrage.' : anomaly.startsWith('stolen-') ? 'Identifiant fictif modifié par le chargeur.' : anomaly === 'orphan-favorite' ? 'Référence fictive sans compte.' : 'Association fictive de compte invalide.';
           let blocked = false;
           try { await runFictionalCrossProfileLab('target', root, sys, identity, countedStore, anomaly); }
           catch (error) { blocked = error instanceof Error && error.message === expected; }

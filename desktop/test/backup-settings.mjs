@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { FICTIONAL_STORAGE_KEY, fictionalLocalState, sealFictionalLocalState, openFictionalLocalState } from '../backup-prototype/settings-lab.ts';
-import { fictionalCombinedSourceState, runFictionalCombinedLab } from '../backup-prototype/vault-lab.ts';
+import { fictionalCombinedSourceState, fictionalGoogleStartupAccounts, inspectFictionalGoogleStartup, runFictionalCombinedLab } from '../backup-prototype/vault-lab.ts';
 import { createRecoveryKey, openTestSnapshot, sealTestSnapshot } from '../backup-prototype/memory.ts';
 
 const fixture = fictionalLocalState(), raw = JSON.stringify(fixture);
@@ -33,7 +33,7 @@ for (const occupied of ['', '{}', 'valeur-fictive-a-preserver']) assert.throws((
 // Compile une copie en mémoire de l'actuel chargeur BOITIER, sans modifier
 // l'application ni ouvrir son stockage. Seules des valeurs inventées entrent.
 const source = await readFile(new URL('../../src/store.tsx', import.meta.url), 'utf8');
-const built = await build({ stdin: { contents: source + '\nexport { loadState as __fictionalTestLoadState, realAccountId as __fictionalTestRealAccountId };\n', resolveDir: resolve('src'), sourcefile: 'store.tsx', loader: 'tsx' }, bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false, logLevel: 'silent' });
+const built = await build({ stdin: { contents: source + '\nexport { loadState as __fictionalTestLoadState, realAccountId as __fictionalTestRealAccountId };\n', resolveDir: resolve('src'), sourcefile: 'store.tsx', loader: 'tsx' }, bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', packages: 'external', write: false, logLevel: 'silent' });
 const module = { exports: {} };
 let stored = restored.raw;
 const localStorage = { getItem: k => { assert.equal(k, FICTIONAL_STORAGE_KEY); return stored; } };
@@ -120,7 +120,7 @@ duplicateId.accounts[1].id = duplicateId.accounts[0].id;
 stored = JSON.stringify(duplicateId);
 assert.equal(load().accounts.length, 26);
 
-const blockedAtPreflight = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'];
+const blockedAtPreflight = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'google-ambiguous-email'];
 for (const scenario of [...blockedAtPreflight, 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure']) {
   const blocked = await runFictionalCombinedLab(scenario);
   assert.equal(blocked.result, 'blocked', scenario);
@@ -143,3 +143,143 @@ console.log('✔ Contrôle préalable fictif : liens ambigus et identifiants ré
 console.log('✔ Archive combinée : 27 comptes fictifs, identifiants conservés malgré variantes et adresse partagée, erreurs bloquées');
 console.log('✔ Réglages fictifs et références : archive chiffrée, cible occupée refusée, ancien chemin remis au dossier système');
 console.log('✔ Chargeur BOITIER actuel : 27 comptes fictifs ; normalisation et doublon fictifs peuvent perdre des références');
+
+// Montage du vrai StoreProvider sur un DOM et un localStorage en mémoire.
+// Le seul pont installé ci-dessous est un faux objet sans transport réseau ni
+// accès Electron. Ceci teste la réécriture différée et la synchronisation, pas
+// le démarrage complet de l'application installée.
+const { JSDOM } = await import('jsdom');
+const React = await import('react');
+const { createRoot } = await import('react-dom/client');
+const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://essai-fictif.example.invalid/' });
+const previousGlobals = { window: globalThis.window, document: globalThis.document, navigator: globalThis.navigator, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+globalThis.localStorage = dom.window.localStorage;
+globalThis.fetch = async () => { throw new Error('Réseau interdit dans cet essai fictif'); };
+const viewModule = { exports: {} };
+new Function('module', 'exports', 'require', 'localStorage', 'window', 'document', built.outputFiles[0].text)(viewModule, viewModule.exports, createRequire(import.meta.url), dom.window.localStorage, dom.window, dom.window.document);
+const { StoreProvider, useStore } = viewModule.exports;
+const waitFor = async (predicate, label) => {
+  const end = Date.now() + 5000;
+  while (Date.now() < end) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+  assert.fail(`Essai de stockage fictif expiré : ${label}`);
+};
+const readPersisted = () => JSON.parse(dom.window.localStorage.getItem(FICTIONAL_STORAGE_KEY) || 'null');
+const synthetic = JSON.parse(combined.restoredState);
+const googleInfos = synthetic.accounts.filter(a => a.provider === 'gdrive').map(a => ({
+  accountId: readRealAccountId(a), name: a.name, email: a.email,
+  usedBytes: a.usedBytes, quotaBytes: a.quotaBytes, status: a.status,
+}));
+let seenState, calls, writes = 0, roots = [];
+const originalSetItem = dom.window.Storage.prototype.setItem;
+dom.window.Storage.prototype.setItem = function(key, value) {
+  if (key === FICTIONAL_STORAGE_KEY) writes++;
+  return originalSetItem.call(this, key, value);
+};
+function Capture() { seenState = useStore().state; return null; }
+async function mountWith(result, initial = synthetic) {
+  calls = 0; seenState = null;
+  dom.window.localStorage.clear();
+  dom.window.localStorage.setItem(FICTIONAL_STORAGE_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
+  writes = 0;
+  dom.window.boitier = {
+    google: {
+      accounts: async () => { calls++; if (result === 'failure') throw new Error('Coffre fictif illisible'); return result === 'empty' ? [] : result === 'vault' ? fictionalGoogleStartupAccounts() : initial.accounts.filter(a => a.provider === 'gdrive').map(a => ({ accountId: readRealAccountId(a), name: a.name, email: a.email, usedBytes: a.usedBytes, quotaBytes: a.quotaBytes, status: a.status })); },
+      onDownload: () => () => {},
+    },
+    setZoom: async () => {}, note: () => {},
+  };
+  const el = dom.window.document.getElementById('root');
+  const root = createRoot(el); roots.push(root);
+  root.render(React.createElement(StoreProvider, null, React.createElement(Capture)));
+  await waitFor(() => calls >= 1 && !!seenState, 'montage et synchronisation');
+  // Attendre la vraie écriture différée du StoreProvider au-delà de 600 ms.
+  await new Promise(resolve => setTimeout(resolve, 850));
+  await waitFor(() => writes > 0, 'écriture différée fictive');
+  return root;
+}
+function assertPreserved(label) {
+  const persisted = readPersisted();
+  assert.ok(persisted, label);
+  assert.deepEqual(persisted.accounts.map(a => a.id), synthetic.accounts.map(a => a.id), label);
+  assert.deepEqual(persisted.favorites, synthetic.favorites, label);
+  assert.deepEqual(persisted.settings, synthetic.settings, label);
+  assert.equal(persisted.downloads.length, 2, label);
+  assert.equal(persisted.downloads.find(d => d.id === 'transfert-actif-fictif').status, 'error', label);
+  assert.equal(persisted.downloads.find(d => d.id === 'transfert-termine-fictif').status, 'done', label);
+  assert.deepEqual(persisted.explorer.path, [], label);
+  assert.equal(persisted.explorer.accountId, synthetic.explorer.accountId, label);
+}
+try {
+  for (const result of ['normal', 'empty', 'failure']) {
+    const root = await mountWith(result);
+    assertPreserved(result);
+    assert.equal(seenState.accounts.length, 27, result);
+    // Aucun compte d'un fournisseur distinct ne doit être réécrit.
+    assert.deepEqual(seenState.accounts.slice(9), synthetic.accounts.slice(9), result);
+    if (result === 'normal') {
+      assert.equal(calls, 1);
+      for (let i = 0; i < 9; i++) assert.equal(readRealAccountId(seenState.accounts[i]), googleInfos[i].accountId);
+    }
+    root.unmount(); roots = roots.filter(r => r !== root);
+  }
+  // Lecture basée sur les véritables fiches du COFFRE FICTIF, pas celles de
+  // l'état fictif. L'ancien jeu d'essai a précisément une adresse différente
+  // pour un compte sans googleId : ne pas masquer cette différence en test.
+  assert.deepEqual(inspectFictionalGoogleStartup(), { ambiguous: 0, emailMismatch: 1, blocked: true });
+  assert.deepEqual(inspectFictionalGoogleStartup('aligned'), { ambiguous: 0, emailMismatch: 0, blocked: false });
+  assert.deepEqual(inspectFictionalGoogleStartup('ambiguous'), { ambiguous: 1, emailMismatch: 0, blocked: true });
+  assert.throws(() => inspectFictionalGoogleStartup('source-utilisateur'));
+  const vaultRoot = await mountWith('vault');
+  const extra = readPersisted();
+  assert.equal(extra.accounts.length, 28);
+  const missingGoogleId = readRealAccountId(synthetic.accounts[1]);
+  assert.equal(extra.accounts.filter(a => a.provider === 'gdrive' && readRealAccountId(a) === missingGoogleId).length, 2);
+  assert.equal(extra.favorites.length, 4);
+  vaultRoot.unmount(); roots = roots.filter(r => r !== vaultRoot);
+  // La variante corrigée uniquement en laboratoire rapproche les deux valeurs
+  // synthétiques ; aucun fichier ou compte existant n'est modifié.
+  const aligned = structuredClone(synthetic);
+  aligned.accounts[1].email = fictionalGoogleStartupAccounts()[1].email;
+  const alignedRoot = await mountWith('vault', aligned);
+  const alignedOutput = readPersisted();
+  assert.equal(alignedOutput.accounts.length, 27);
+  assert.deepEqual(alignedOutput.accounts.map(a => a.id), aligned.accounts.map(a => a.id));
+  assert.deepEqual(alignedOutput.favorites, aligned.favorites);
+  for (const info of fictionalGoogleStartupAccounts()) assert.equal(alignedOutput.accounts.filter(a => a.provider === 'gdrive' && readRealAccountId(a) === info.accountId).length, 1);
+  alignedRoot.unmount(); roots = roots.filter(r => r !== alignedRoot);
+  // Deux comptes Google inventés avec la même adresse et un identifiant
+  // fournisseur absent : le repli par adresse peut associer le mauvais compte.
+  const ambiguous = structuredClone(synthetic);
+  assert.equal(ambiguous.accounts[1].googleId, undefined);
+  ambiguous.accounts[1].email = ambiguous.accounts[0].email;
+  const identity0 = readRealAccountId(ambiguous.accounts[0]);
+  const identity1 = readRealAccountId(ambiguous.accounts[1]);
+  assert.notEqual(identity0, identity1);
+  const root = await mountWith('normal', ambiguous);
+  const ambiguousPersisted = readPersisted();
+  assert.equal(ambiguousPersisted.accounts.length, 27);
+  assert.equal(readRealAccountId(ambiguousPersisted.accounts[0]), identity1);
+  assert.equal(readRealAccountId(ambiguousPersisted.accounts[1]), identity1);
+  assert.ok(!ambiguousPersisted.accounts.some(a => a.provider === 'gdrive' && readRealAccountId(a) === identity0));
+  root.unmount(); roots = roots.filter(r => r !== root);
+  // Un état corrompu provoque le retour aux réglages par défaut puis l'écriture
+  // différée de cet état vide : ne pas ouvrir une cible réelle non vérifiée.
+  const corruptRoot = await mountWith('empty', '{etat-fictif-corrompu');
+  const replaced = readPersisted();
+  assert.deepEqual(replaced.accounts, []);
+  assert.deepEqual(replaced.favorites, []);
+  assert.equal(replaced.settings.theme, 'dark');
+  assert.ok(writes > 0);
+  corruptRoot.unmount(); roots = roots.filter(r => r !== corruptRoot);
+  console.log('✔ StoreProvider réel sur DOM fictif : synchronisation simulée : doublon, collision d’adresse et écriture après lecture invalide reproduits');
+} finally {
+  for (const root of roots) root.unmount();
+  dom.window.close();
+  for (const [name, value] of Object.entries(previousGlobals)) {
+    if (value === undefined) delete globalThis[name];
+    else Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  }
+}

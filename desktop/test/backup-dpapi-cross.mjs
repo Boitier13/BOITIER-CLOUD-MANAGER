@@ -44,9 +44,9 @@ try {
   const metaBeforeAnomalies = await readFile(join(root, 'cle-et-identite-fictives.json'));
   let attemptedWrites = 0;
   const countedTarget = { read: targetStore.read, writeIfEmpty: async value => { attemptedWrites++; return targetStore.writeIfEmpty(value); } };
-  const anomalyNames = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'];
+  const anomalyNames = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'google-ambiguous-email'];
   for (const anomaly of anomalyNames) {
-    const message = anomaly.startsWith('stolen-') ? /Identifiant fictif modifié par le chargeur/ : anomaly === 'orphan-favorite' ? /Référence fictive sans compte/ : /Association fictive de compte invalide/;
+    const message = anomaly === 'google-ambiguous-email' ? /Adresse Google fictive ambiguë au démarrage/ : anomaly.startsWith('stolen-') ? /Identifiant fictif modifié par le chargeur/ : anomaly === 'orphan-favorite' ? /Référence fictive sans compte/ : /Association fictive de compte invalide/;
     await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidB, countedTarget, anomaly), message, anomaly);
     assert.equal(attemptedWrites, 0, anomaly);
     assert.equal(await targetStore.read(), null, anomaly);
@@ -143,7 +143,7 @@ try {
   assert.equal(await readFile(join(occupied, 'coffres-cible-fictifs', 'original-fictif.txt'), 'utf8'), 'intact');
   console.log('✔ Reprise limitée : échec d’écriture, acquittement perdu, répétition et refus sans suppression');
   await assert.rejects(runFictionalCrossProfileLab('source', fakePublic, a, sidA, storage(fictionalCombinedSourceState())));
-  console.log('✔ Deux identités simulées : huit anomalies en mémoire bloquées avant écriture ; source, archive et cible préservées');
+  console.log('✔ Deux identités simulées : neuf anomalies en mémoire bloquées avant écriture ; source, archive et cible préservées');
   console.log('✔ Deux identités et stockages simulés : coffres et réglages combinés, cibles occupées préservées');
 } finally {
   if (previousPublic === undefined) delete process.env.PUBLIC; else process.env.PUBLIC = previousPublic;

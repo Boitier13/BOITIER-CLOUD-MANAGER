@@ -21,7 +21,7 @@ export type LabResult = { result: 'success' | 'blocked'; sourceUnchanged: boolea
 const counts = { google: 9, mega: 11, shadow: 4, terabox: 3 };
 const time = '2024-01-01T00:00:00.000Z';
 const filenames = ['google-accounts.enc', 'mega-sessions.enc', 'shadow-accounts.enc', 'terabox-accounts.enc'];
-const identityAnomalies = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite'] as const;
+const identityAnomalies = ['missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'google-ambiguous-email'] as const;
 type FictionalIdentityAnomaly = typeof identityAnomalies[number];
 
 /** Valeurs artificielles impossibles à confondre avec les comptes de l'utilisateur. */
@@ -491,6 +491,35 @@ type CombinedState = ReturnType<typeof fictionalLocalState>;
 type LinkedAccount = CombinedState['accounts'][number] & { googleId?: string; megaId?: string; shadowId?: string; teraboxId?: string };
 type CombinedScenario = 'success' | FictionalIdentityAnomaly | 'missing-vault' | 'wrong-key' | 'altered' | 'target-vault-occupied' | 'target-state-occupied' | 'write-failure' | 'state-failure';
 
+/** Projection sans secrets du seul coffre Google fictif intégré au laboratoire. */
+export function fictionalGoogleStartupAccounts() {
+  return fixture().google.accounts.map(a => ({ accountId: a.id, name: a.name, email: a.email, usedBytes: a.usedBytes, quotaBytes: a.quotaBytes, status: a.status, authorizedAt: a.authorizedAt }));
+}
+
+/**
+ * Laboratoire additionnel fermé : trois variantes prédéfinies du seul jeu
+ * fictif, sans chemin et sans données fournies par l'appelant. Ce contrôle
+ * n'est pas raccordé à une migration réelle ni à la fenêtre de démonstration.
+ */
+export function inspectFictionalGoogleStartup(scenario: 'legacy' | 'aligned' | 'ambiguous' = 'legacy'): { ambiguous: number; emailMismatch: number; blocked: boolean } {
+  if (!['legacy', 'aligned', 'ambiguous'].includes(scenario)) throw new Error('Scénario fictif interdit.');
+  const data = fixture(), state = linkedFictionalState(data);
+  if (scenario === 'aligned') state.accounts[1].email = data.google.accounts[1].email;
+  if (scenario === 'ambiguous') {
+    state.accounts[1].email = state.accounts[0].email;
+    data.google.accounts[1].email = state.accounts[0].email;
+  }
+  const google = state.accounts.filter(a => a.provider === 'gdrive') as LinkedAccount[];
+  let ambiguous = 0, emailMismatch = 0;
+  for (const account of google) {
+    if (account.googleId) continue;
+    if (google.some(other => other !== account && other.email === account.email)) ambiguous++;
+    const vaultAccount = data.google.accounts.find(entry => entry.id === account.id);
+    if (!vaultAccount || vaultAccount.email !== account.email) emailMismatch++;
+  }
+  return { ambiguous, emailMismatch, blocked: ambiguous > 0 || emailMismatch > 0 };
+}
+
 /** Uniquement l'état synthétique de référence, sans aucune lecture externe. */
 export function fictionalCombinedSourceState(): string {
   return JSON.stringify(linkedFictionalState(fixture()));
@@ -537,6 +566,8 @@ function applyFictionalIdentityAnomaly(state: CombinedState, scenario: Fictional
   }
   if (scenario === 'provider-mismatch') (state.accounts[0] as { source: string }).source = 'mega';
   if (scenario === 'orphan-favorite') state.favorites[0].accountId = 'compte-inconnu-fictif';
+  // Le second compte Google utilise id comme repli et partage l’adresse du premier.
+  if (scenario === 'google-ambiguous-email') state.accounts[1].email = state.accounts[0].email;
 }
 
 /** Reproduit uniquement la règle actuelle de repli d'identifiant, en laboratoire. */
@@ -581,6 +612,15 @@ function preflightFictionalCombinedState(data: FakeData, state: CombinedState): 
     const rewrittenByLoader = (account.provider === 'gdrive' && account.id.startsWith('mega-real-') && !!account.googleId)
       || (account.provider === 'mega' && account.id.startsWith('gdrive-real-') && !!account.megaId);
     if (rewrittenByLoader) throw new Error('Identifiant fictif modifié par le chargeur.');
+  }
+  // La synchronisation Google actuelle utilise l'adresse en repli lorsque le
+  // champ googleId est absent. Si plusieurs comptes Google la partagent, elle
+  // peut réaffecter l'identité du mauvais compte sans changer leur nombre.
+  const google = state.accounts.filter(a => a.provider === 'gdrive') as LinkedAccount[];
+  for (const account of google) {
+    if (!account.googleId && google.some(other => other !== account && other.email === account.email)) {
+      throw new Error('Adresse Google fictive ambiguë au démarrage.');
+    }
   }
 }
 
@@ -680,7 +720,7 @@ export async function reconstructFictionalCombinedDemo(opened: TestSnapshot, sys
 export async function runFictionalCombinedLab(scenario: CombinedScenario = 'success', system?: LocalProtector): Promise<{
   result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; counts: typeof counts; matchedFavorites: number; restoredState: string | null; blockedAt: string | null; targetPrepareStarted: boolean; preparationExists: boolean;
 }> {
-  const allowed: CombinedScenario[] = ['success', 'missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'];
+  const allowed: CombinedScenario[] = ['success', 'missing-link', 'duplicate-link', 'fallback-missing', 'duplicate-app-id', 'stolen-google-id', 'stolen-mega-id', 'provider-mismatch', 'orphan-favorite', 'google-ambiguous-email', 'missing-vault', 'wrong-key', 'altered', 'target-vault-occupied', 'target-state-occupied', 'write-failure', 'state-failure'];
   if (!allowed.includes(scenario)) throw new Error('Scénario fictif interdit.');
   const root = await mkdtemp(join(tmpdir(), 'boitier-combine-fictif-'));
   const source = join(root, 'source'), staging = join(root, 'preparation'), target = join(root, 'cible');

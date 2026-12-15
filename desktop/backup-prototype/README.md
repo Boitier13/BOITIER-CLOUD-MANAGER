@@ -511,3 +511,44 @@ chiffrement, refus AppData, suppression normale du répertoire temporaire et
 préservation du fichier source ; une interruption brutale peut laisser des
 fichiers de test temporaires. Ce parcours ne démontre pas une migration réelle,
 une réinstallation Windows ou une restauration transactionnelle.
+
+## Synchronisation au démarrage : limites importantes avant les vraies données
+
+Le vrai `StoreProvider` est monté en test sur un DOM en mémoire avec un pont
+Google simulé, sans Electron ni réseau. L'état combiné inventé est chargé puis
+sa réécriture différée est observée. Les essais vérifient les identifiants et
+références, pas seulement le nombre de comptes. En réponse simulée normale,
+vide ou en échec, le jeu fictif conserve les 27 comptes et les favoris.
+
+Deux problèmes distincts sont reproduits avec des comptes Google inventés :
+
+- Avec deux adresses Google identiques et un compte sans champ `googleId`, le
+  repli par adresse peut attribuer l'identité du second au premier tout en
+  conservant 27 comptes à l'écran. Le précontrôle fictif combiné bloque ce cas
+  dans ses scénarios ; il ne diagnostique ni ne modifie l'application installée.
+- La fixture combinée historique elle-même contient un compte sans `googleId`
+  dont l'adresse dans l'état diffère de celle du coffre fictif. En alimentant
+  la synchronisation avec une projection **du coffre fictif** plutôt qu'avec
+  les adresses de l'état, le StoreProvider ajoute un doublon : 28 comptes. Un
+  contrôle additionnel purement fictif identifie ce cas et celui des adresses
+  ambiguës ; la variante alignée en mémoire repasse à 27 comptes distincts.
+
+Ce second contrôle est un **essai séparé**, pas une protection raccordée au
+prototype graphique ni aux anciens parcours de restauration fictive. Ces
+parcours maintiennent leur fixture historique afin de continuer à accepter les
+archives 0.1.3 et 0.1.4 ; une vérification de 27 comptes dans la fenêtre ne
+prouve donc pas la conservation des associations au démarrage de BOITIER.
+Aucune correction automatique n'est appliquée aux fichiers fictifs existants.
+
+Enfin, lorsque le stockage fictif est corrompu, le vrai StoreProvider revient à
+l'état par défaut puis peut réécrire cet état après son délai habituel. Ce test
+ne démontre pas que le stockage de l'utilisateur est corrompu. Il souligne
+qu'il ne faut pas ouvrir une cible non vérifiée ou compter sur le chargement
+pour valider une restauration.
+
+Ces constats restent des **blocages avant une migration réelle** : prévoir une
+validation des associations coffre/état et du résultat après synchronisation,
+un refus avant toute écriture lorsqu'il y a ambiguïté, et une méthode sûre de
+verrouillage et de préservation des sources. Le test n'ouvre pas l'application
+Windows complète, ne consulte pas les services, et ne prouve pas la validité
+d'une session réelle ni l'absence d'autres incompatibilités.
