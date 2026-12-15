@@ -5,7 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createDemo, verifyDemo } from '../demo.ts';
+import { createDemo, fakeLegacySnapshot, verifyDemo } from '../demo.ts';
+import { createRecoveryKey, sealTestSnapshot } from '../memory.ts';
 import { verifyFictionalFile, writeFictionalFile } from '../files.ts';
 import { localFileKey } from './url-policy.ts';
 
@@ -69,7 +70,7 @@ void app.whenReady().then(() => {
     if (choice.canceled || choice.filePaths.length !== 1) return { status: 'cancelled' };
     try {
       const checked = await verifyFictionalFile(choice.filePaths[0], key, forbiddenRoots);
-      return { status: 'verified', count: checked.count };
+      return { status: 'verified', count: checked.count, favoritesCount: checked.favoritesCount };
     } catch { return { status: 'invalid' }; }
   });
   const loaded = win.loadFile(join(__dirname, 'index.html'));
@@ -95,7 +96,7 @@ void app.whenReady().then(() => {
           get('verify').click();
           for (let i = 0; i < 100 && !get('result').textContent.includes('27 comptes fictifs vérifiés'); i++) await new Promise(resolve => setTimeout(resolve, 50));
           const uiVerified = get('result').textContent.includes('27 comptes fictifs vérifiés');
-          return good.ok === true && good.count === 27 && bad.ok === false && networkBlocked && blocked && uiCreated && uiVerified;
+          return good.ok === true && good.count === 27 && good.favoritesCount === 4 && bad.ok === false && networkBlocked && blocked && uiCreated && uiVerified;
         })()`).catch(() => { app.exit(6); return null; });
         if (ok === null) return;
         if (ok !== true) { app.exit(3); return; }
@@ -104,7 +105,13 @@ void app.whenReady().then(() => {
           const sample = createDemo();
           const saved = await writeFictionalFile(smokeDir, sample.key, sample.archive, forbiddenRoots);
           const checked = await verifyFictionalFile(join(smokeDir, saved.name), sample.key, forbiddenRoots);
-          if (checked.count !== 27) { app.exit(10); return; }
+          if (checked.count !== 27 || checked.favoritesCount !== 4) { app.exit(10); return; }
+          // Compatibilité avec un fichier fictif issu du prototype précédent.
+          const legacyKey = createRecoveryKey();
+          const legacyArchive = sealTestSnapshot(fakeLegacySnapshot(), legacyKey).toString('base64');
+          const legacy = await writeFictionalFile(smokeDir, legacyKey, legacyArchive, forbiddenRoots);
+          const oldResult = await verifyFictionalFile(join(smokeDir, legacy.name), legacyKey, forbiddenRoots);
+          if (oldResult.count !== 27 || oldResult.favoritesCount !== 0) { app.exit(12); return; }
           let rejects = false;
           try { await verifyFictionalFile(join(smokeDir, saved.name), 'cle-fausse', forbiddenRoots); } catch { rejects = true; }
           if (!rejects) { app.exit(11); return; }

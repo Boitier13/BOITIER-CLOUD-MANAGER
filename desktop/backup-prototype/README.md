@@ -363,8 +363,10 @@ déjà isolées. L'état ouvert/fermé est toujours **simulé** dans l'interface
 il bloque les boutons localement mais ne détecte ni ne verrouille BOITIER. Le
 parcours Electron sous verrou du laboratoire reste un test CI distinct.
 
-Le fichier de cet essai contient un jeu fixe de 27 comptes et quelques réglages
-inventés ; les favoris et les choix de contenu ne sont pas dans ce format.
+Le nouveau fichier de cet essai contient un jeu fixe de 27 comptes, quelques
+réglages et quatre favoris inventés. Chaque favori référence un compte fictif
+existant et la validation compare le contenu au jeu exact prévu. Le choix du
+contenu reste indisponible.
 Google Drive est affiché comme indisponible et aucun service cloud n'est
 contacté. Une clé fictive aléatoire apparaît à chaque création ; le fichier
 chiffré n'est écrit qu'après choix d'un dossier et la clé doit être conservée
@@ -372,3 +374,16 @@ séparément pour sa relecture. Chaque création génère une nouvelle clé. Les
 exercent aussi une nouvelle fenêtre avec la clé du fichier précédent, et une
 mauvaise clé. Cet essai ne restaure aucun compte et n'est pas destiné aux données
 réelles ; une synchronisation du dossier choisi peut copier le fichier.
+
+
+## Compatibilité du fichier fictif précédent
+
+Le nouveau format version 2 inclut quatre favoris fictifs, chacun relié à l'un
+des comptes inventés. Il est chiffré et vérifié avec les mêmes mécanismes que
+l'essai précédent. La nouvelle version accepte aussi le format version 1 exact,
+créé par l'ancien prototype : elle affiche zéro favori et n'ajoute ni ne modifie
+rien dans le fichier existant. L'ancienne application ne sait pas lire le nouveau
+format version 2. Créer un nouvel essai produit une nouvelle clé fictive : la clé
+de l'ancien fichier doit être conservée séparément si l'on souhaite le relire.
+Ces fichiers et la clé sont uniquement des données de test ; ce n'est pas une
+restauration ni une compatibilité garantie avec les données réelles de BOITIER.

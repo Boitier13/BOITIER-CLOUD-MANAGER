@@ -17,7 +17,20 @@ assert.equal(localFileKey('https://example.org/index.html', true), null);
 assert.equal(localFileKey('file:///C:/temp/index.html?query=1', true), null);
 assert.equal(localFileKey('file:///C:/temp/index.html#fragment', true), null);
 const demo = createDemo();
-assert.equal(verifyDemo(demo.key, demo.archive).count, 27);
+assert.deepEqual(verifyDemo(demo.key, demo.archive), { count: 27, favoritesCount: 4 });
+const previous = { version: 1, accounts: [['google', 9], ['mega', 11], ['shadow', 4], ['terabox', 3]].flatMap(([provider, count]) => Array.from({ length: count }, (_, i) => ({ provider, id: `fictif-${provider}-${i + 1}`, label: `Compte fictif ${i + 1}`, credential: `donnee-fictive-${provider}-${i + 1}` }))), settings: { theme: 'dark', textScale: 1.1, downloadFolder: '', organizeDownloads: true } };
+const legacyKey = createRecoveryKey();
+const legacyArchive = sealTestSnapshot(previous, legacyKey).toString('base64');
+assert.deepEqual(verifyDemo(legacyKey, legacyArchive), { count: 27, favoritesCount: 0 });
+const v2 = fakeSnapshot();
+assert.equal(v2.version, 2);
+for (const favorite of v2.favorites) assert.equal(v2.accounts.filter(account => account.provider === favorite.provider && account.id === favorite.accountId).length, 1);
+const badLink = structuredClone(v2); badLink.favorites[0].accountId = 'fictif-absent';
+assert.throws(() => sealTestSnapshot(badLink, legacyKey));
+const duplicate = structuredClone(v2); duplicate.favorites.push(duplicate.favorites[0]);
+assert.throws(() => sealTestSnapshot(duplicate, legacyKey));
+const badFavorite = structuredClone(v2); badFavorite.favorites[0].label = 'un autre favori';
+assert.throws(() => verifyDemo(legacyKey, sealTestSnapshot(badFavorite, legacyKey).toString('base64')));
 assert.throws(() => verifyDemo(createRecoveryKey(), demo.archive));
 assert.throws(() => verifyDemo(demo.key, `${demo.archive}a`));
 assert.throws(() => verifyDemo(demo.key, 'A'.repeat(3_000_001)));
@@ -56,7 +69,7 @@ try {
   };
   const dom = makeDom(), doc = dom.window.document, id = name => doc.getElementById(name);
   assert.match(html, /ne vérifie ni ne verrouille BOITIER/);
-  assert.match(html, /Favoris[\s\S]*Non inclus/);
+  assert.match(html, /Favoris[\s\S]*4 fictifs/);
   assert.match(html, /Google Drive principal[\s\S]*Pas encore disponible/);
   assert.equal((await readdir(output)).length, 0);
   id('app-open').click();
@@ -86,7 +99,14 @@ try {
   await waitFor(() => /incorrecte/.test(doc2.getElementById('read-result').textContent));
   doc2.getElementById('key').value = savedKey;
   doc2.getElementById('read-file').click();
-  await waitFor(() => /27 comptes fictifs relus/.test(doc2.getElementById('read-result').textContent));
+  await waitFor(() => /27 comptes fictifs relus.*4 favoris fictifs vérifiés/.test(doc2.getElementById('read-result').textContent));
+  const legacy = await writeFictionalFile(output, legacyKey, legacyArchive, [forbidden]);
+  file = join(output, legacy.name);
+  const legacyBefore = await readFile(file);
+  doc2.getElementById('key').value = legacyKey;
+  doc2.getElementById('read-file').click();
+  await waitFor(() => /27 comptes fictifs relus.*0 favoris fictifs.*ancien fichier sans favoris/.test(doc2.getElementById('read-result').textContent));
+  assert.deepEqual(await readFile(file), legacyBefore);
   reopened.window.close();
 } finally { await rm(testDir, { recursive: true, force: true }); }
 

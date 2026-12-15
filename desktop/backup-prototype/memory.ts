@@ -8,11 +8,14 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
 export type TestProvider = 'google' | 'shadow' | 'mega' | 'terabox';
-export interface TestSnapshot {
-  version: 1;
+interface TestSnapshotContents {
   accounts: { provider: TestProvider; id: string; label: string; credential: string }[];
   settings: { theme: 'dark' | 'light'; textScale: number; downloadFolder: string; organizeDownloads: boolean };
 }
+export type TestSnapshot = TestSnapshotContents & (
+  | { version: 1 }
+  | { version: 2; favorites: { provider: TestProvider; accountId: string; itemId: string; label: string }[] }
+);
 
 // En-tête authentifié : signature + version + sel HKDF + nonce AES-GCM.
 const MAGIC = Buffer.from('BCMTEST1', 'ascii');
@@ -37,7 +40,7 @@ function boundedString(value: unknown, max: number, empty = false): value is str
 
 /** Vérification stricte avant chiffrement et après déchiffrement. */
 function validateSnapshot(value: unknown): asserts value is TestSnapshot {
-  if (!record(value) || !keys(value, ['version', 'accounts', 'settings']) || value.version !== 1 || !Array.isArray(value.accounts) || value.accounts.length > 1000) throw new Error('Données de test invalides.');
+  if (!record(value) || !((value.version === 1 && keys(value, ['version', 'accounts', 'settings'])) || (value.version === 2 && keys(value, ['version', 'accounts', 'settings', 'favorites']))) || !Array.isArray(value.accounts) || value.accounts.length > 1000) throw new Error('Données de test invalides.');
   const seen = new Set<string>();
   for (const account of value.accounts) {
     if (!record(account) || !keys(account, ['provider', 'id', 'label', 'credential']) ||
@@ -46,6 +49,19 @@ function validateSnapshot(value: unknown): asserts value is TestSnapshot {
     const identity = JSON.stringify([account.provider, account.id]);
     if (seen.has(identity)) throw new Error('Compte de test en double.');
     seen.add(identity);
+  }
+  if (value.version === 2) {
+    if (!Array.isArray(value.favorites) || value.favorites.length > 1000) throw new Error('Favoris de test invalides.');
+    const favorites = new Set<string>();
+    for (const favorite of value.favorites) {
+      if (!record(favorite) || !keys(favorite, ['provider', 'accountId', 'itemId', 'label']) ||
+        !['google', 'shadow', 'mega', 'terabox'].includes(String(favorite.provider)) ||
+        !boundedString(favorite.accountId, 200) || !boundedString(favorite.itemId, 200) || !boundedString(favorite.label, 200) ||
+        !seen.has(JSON.stringify([favorite.provider, favorite.accountId]))) throw new Error('Favori de test invalide.');
+      const identity = JSON.stringify([favorite.provider, favorite.accountId, favorite.itemId]);
+      if (favorites.has(identity)) throw new Error('Favori de test en double.');
+      favorites.add(identity);
+    }
   }
   const s = value.settings;
   if (!record(s) || !keys(s, ['theme', 'textScale', 'downloadFolder', 'organizeDownloads']) ||

@@ -35,7 +35,7 @@ document.getElementById('create').addEventListener('click', () => void run(async
   try {
     const demo = await window.fictif.create();
     key.value = demo.key; archive = demo.archive;
-    message(result, 'Essai chiffré créé en mémoire : 27 comptes fictifs. Aucun fichier créé pour le moment.', 'success');
+    message(result, 'Essai chiffré créé en mémoire : 27 comptes et 4 favoris fictifs. Aucun fichier créé pour le moment.', 'success');
     message(saveResult, ''); message(readResult, '');
   } catch { message(result, 'La création de l’essai fictif a échoué.', 'error'); }
 }));
@@ -43,7 +43,7 @@ document.getElementById('verify').addEventListener('click', () => void run(async
   if (!archive || !key.value.trim()) { message(result, 'Crée d’abord un essai et conserve sa clé fictive.', 'error'); return; }
   try {
     const checked = await window.fictif.verify(key.value.trim(), archive);
-    message(result, checked.ok ? `${checked.count} comptes fictifs vérifiés en mémoire. Aucun compte réel restauré.` : 'Clé incorrecte ou sauvegarde fictive invalide.', checked.ok ? 'success' : 'error');
+    message(result, checked.ok ? `${checked.count} comptes fictifs vérifiés en mémoire ; ${checked.favoritesCount} favoris fictifs vérifiés. Aucun compte réel restauré.` : 'Clé incorrecte ou sauvegarde fictive invalide.', checked.ok ? 'success' : 'error');
   } catch { message(result, 'Impossible de vérifier cet essai fictif.', 'error'); }
 }));
 document.getElementById('save-file').addEventListener('click', () => void run(async () => {
@@ -60,7 +60,7 @@ document.getElementById('read-file').addEventListener('click', () => void run(as
   try {
     const answer = await window.fictif.readFile(key.value.trim());
     if (answer.status === 'cancelled') message(readResult, 'Lecture annulée.');
-    else if (answer.status === 'verified') message(readResult, `${answer.count} comptes fictifs relus depuis le fichier. Aucun compte réel restauré.`, 'success');
+    else if (answer.status === 'verified') message(readResult, `${answer.count} comptes fictifs relus depuis le fichier ; ${answer.favoritesCount} favoris fictifs ${answer.favoritesCount === 0 ? "(ancien fichier sans favoris)" : "vérifiés"}. Aucun compte réel restauré.`, 'success');
     else message(readResult, 'Clé fictive incorrecte ou fichier de test invalide ou inaccessible.', 'error');
   } catch { message(readResult, 'Lecture du fichier fictif impossible.', 'error'); }
 }));

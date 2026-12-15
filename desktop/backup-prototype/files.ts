@@ -43,7 +43,7 @@ export async function writeFictionalFile(directory: string, key: string, archive
 }
 
 /** N'ouvre que les fichiers portant le nom et le format précis de cet essai. */
-export async function verifyFictionalFile(file: string, key: string, forbiddenRoots: string[]): Promise<{ count: number }> {
+export async function verifyFictionalFile(file: string, key: string, forbiddenRoots: string[]): Promise<{ count: number; favoritesCount: number }> {
   if (!isAbsolute(file) || !FILE_NAME.test(basename(file))) throw new Error('Ce fichier ne porte pas le nom attendu pour un essai fictif.');
   const folder = await safeDirectory(dirname(file), forbiddenRoots);
   const resolved = join(folder, basename(file));
