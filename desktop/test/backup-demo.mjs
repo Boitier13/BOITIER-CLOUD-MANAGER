@@ -324,7 +324,7 @@ assert.ok(config.build.files.includes('!dist/instance-test.cjs'));
 assert.ok(config.build.files.includes('!dist/boot-lock-test.cjs'));
 const bootTestBundle = await readFile(new URL('dist/boot-lock-test.cjs', root), 'utf8');
 const requires = [...new Set([...bootTestBundle.matchAll(/require\("([^"]+)"\)/g)].map(match => match[1]))].sort();
-assert.deepEqual(requires, ['electron', 'node:fs', 'node:os', 'node:path']);
+assert.deepEqual(requires, ['electron', 'node:crypto', 'node:fs', 'node:os', 'node:path']);
 assert.match(bootTestBundle, /services-interdits/);
 assert.ok(config.build.files.includes('!dist/dpapi-test.cjs'), 'le test CI ne fait pas partie de la démonstration utilisateur');
 assert.ok(config.build.files.includes('!dist/startup-renderer-test.js'), 'le StoreProvider de test CI ne fait pas partie du portable');

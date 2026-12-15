@@ -30,7 +30,7 @@ try {
   };
   const fakeRequire = name => {
     if (name === 'electron') return { app };
-    if (!['node:fs', 'node:os', 'node:path'].includes(name)) throw new Error(`Import interdit : ${name}`);
+    if (!['node:crypto', 'node:fs', 'node:os', 'node:path'].includes(name)) throw new Error(`Import interdit : ${name}`);
     return realRequire(name);
   };
   const fakeTimer = (fn, delay) => {

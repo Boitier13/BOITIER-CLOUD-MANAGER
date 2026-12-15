@@ -39,7 +39,7 @@ async function waitFor(name, process) {
   try { await timeout(ready); } finally { watcher?.close(); }
   assert.equal(await readFile(file, 'utf8'), 'OK-FICTIF');
 }
-async function expectExit(process) { const result = await timeout(process.ended); lastExit = result; assert.deepEqual(result, { code: 0, signal: null }); }
+async function expectExit(process, code = 0) { const result = await timeout(process.ended); lastExit = result; assert.deepEqual(result, { code, signal: null }); }
 async function stop(process, mode) {
   assert.equal(process.child.exitCode, null);
   await writeFile(join(root, `stop-boot-${mode}.ok`), 'FIN-FICTIVE', { flag: 'wx' });
@@ -80,7 +80,56 @@ try {
   assert.deepEqual(await readFile(vault), vaultBytes);
   await stop(different, 'different');
   await stop(holder, 'holder');
-  console.log('✔ Ordre boot/main réel isolé : journal fictif écrit avant refus du verrou ; autre profil accède au même AppData fictif');
+  phase = 'protocole-dossier-cooperant';
+  const maintenance = start('guard-holder');
+  await waitFor('pret-boot-guard-holder.ok', maintenance);
+  const guardFile = join(appData, 'verrou-donnees-fictif.lock');
+  const guardBefore = await readFile(guardFile), logBefore = await readFile(log);
+  for (const mode of ['guard-same', 'guard-other']) {
+    const candidate = start(mode);
+    await waitFor(`garde-refusee-${mode}.ok`, candidate);
+    await expectExit(candidate);
+    assert.equal(await exists(join(root, `journal-avant-verrou-${mode}.ok`)), false);
+    assert.equal(await exists(join(root, `when-ready-${mode}.ok`)), false);
+    assert.deepEqual(await readFile(log), logBefore);
+    assert.deepEqual(await readFile(guardFile), guardBefore);
+    assert.deepEqual(await readFile(vault), vaultBytes);
+    assert.equal(maintenance.child.exitCode, null);
+  }
+  // Une version qui n'applique pas le protocole peut toujours démarrer avec
+  // un autre profil et écrire son journal dans le même AppData fictif.
+  phase = 'version-fictive-non-cooperante';
+  const oldVersion = start('unguarded-other');
+  await waitFor('verrou-obtenu-unguarded-other.ok', oldVersion);
+  await waitFor('when-ready-unguarded-other.ok', oldVersion);
+  assert.ok((await readFile(log)).length > logBefore.length);
+  assert.deepEqual(await readFile(guardFile), guardBefore);
+  assert.deepEqual(await readFile(vault), vaultBytes);
+  await stop(oldVersion, 'unguarded-other');
+  await stop(maintenance, 'guard-holder');
+  assert.equal(await readFile(join(root, 'garde-released-guard-holder.ok'), 'utf8'), 'OK-FICTIF');
+  assert.equal(await exists(guardFile), false);
+  phase = 'reprise-cooperante';
+  const resumed = start('guard-other');
+  await waitFor('verrou-obtenu-guard-other.ok', resumed);
+  await waitFor('when-ready-guard-other.ok', resumed);
+  await stop(resumed, 'guard-other');
+  assert.equal(await readFile(join(root, 'garde-released-guard-other.ok'), 'utf8'), 'OK-FICTIF');
+  assert.equal(await exists(guardFile), false);
+  phase = 'verrou-orphelin-fictif';
+  const orphan = start('guard-orphan');
+  await waitFor('garde-orpheline-creee.ok', orphan);
+  await expectExit(orphan, 73);
+  const orphanBefore = await readFile(guardFile), logAtOrphan = await readFile(log);
+  const refused = start('guard-orphan-probe');
+  await waitFor('garde-refusee-guard-orphan-probe.ok', refused);
+  await expectExit(refused);
+  assert.deepEqual(await readFile(guardFile), orphanBefore);
+  assert.deepEqual(await readFile(log), logAtOrphan);
+  assert.deepEqual(await readFile(vault), vaultBytes);
+  console.log('✔ Ordre boot/main isolé : journal avant refus ; profil distinct accède au même AppData fictif');
+  console.log('✔ Verrou de dossier fictif : refus avant journal pour deux profils coopérants, reprise et verrou orphelin conservé');
+  console.log('✔ Une version fictive non coopérante contourne ce verrou : aucune protection de BOITIER installé démontrée');
 } catch {
   console.log(`::error::Étape fictive : ${phase}`);
   if (lastExit && Number.isInteger(lastExit.code)) console.log(`::error::Dernier code fictif : ${lastExit.code}`);
