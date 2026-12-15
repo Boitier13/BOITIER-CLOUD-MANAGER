@@ -801,3 +801,29 @@ sensibles sur une installation réelle : leur protection et leur nettoyage aprè
 interruption restent à concevoir et vérifier avant tout essai réel. Ce résultat
 ne garantit pas non plus la validité future des sessions auprès des fournisseurs.
 [CI Windows 49656657743](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49656657743).
+
+## Observation Windows d'un processus fictif
+
+`desktop/test/backup-process-observation.mjs` effectue une expérience de
+classification de processus. Sur le seul runner Windows GitHub hébergé, il
+crée un dossier temporaire marqué et une copie de l'exécutable Node portant un
+nom de test distinct ; il lance uniquement cette application inventée. Une
+requête Windows CIM filtrée sur ce nom fixe compare le chemin du processus à
+celui du laboratoire. Aucun résultat brut n'est affiché ni sauvegardé. Le test
+ne recherche pas l'installation ni les processus de l'utilisateur.
+
+La CI observe le processus fictif en marche puis ne le trouve plus après sa
+fermeture normale. La classification refuse comme incertain un chemin manquant,
+un résultat mal formé ou une erreur de requête ; un autre chemin n'est pas
+assimilé au processus du laboratoire. Un autre scénario démarre et ferme le même
+processus entièrement entre deux observations : les deux instantanés ne montrent
+aucune correspondance, bien que le processus ait existé.
+
+Ces résultats ne constituent pas un détecteur général : la requête utilise un
+nom unique inventé et ne teste pas les variantes de noms ou chemins d'anciennes
+versions, les sessions Windows distinctes, les autorisations limitées dans tous
+les contextes ou les processus qui démarrent après la dernière observation.
+L'absence de correspondance ne prouve ni que BOITIER est fermé ni qu'aucun
+programme n'écrit ses fichiers. Le code de cette expérience est indépendant du
+parcours de capture et n'est pas livré dans le portable fictif.
+[CI Windows 49658676495](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49658676495).
