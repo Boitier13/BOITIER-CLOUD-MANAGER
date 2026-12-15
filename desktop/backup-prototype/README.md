@@ -666,3 +666,35 @@ entre vérification et suppression reste possible. Ce verrou expérimental ne
 constitue donc **pas** une protection utilisable pour des données réelles et ne
 prouve pas que BOITIER installé est arrêté ou que ses fichiers sont stables.
 Résultat CI Windows : [49631453783](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49631453783).
+
+## Vérification de stabilité : limites démontrées
+
+`desktop/test/backup-stability.mjs` crée uniquement un laboratoire temporaire
+marqué, deux fichiers inventés et un processus écrivain séparé. Trois passages
+comparent l'inventaire et les empreintes du contenu avant la copie en mémoire,
+de la copie elle-même et après celle-ci. Aucun fichier d'archive n'est créé et
+aucun code de sauvegarde réelle n'est modifié.
+
+Ces contrôles refusent les exemples testés de modification de même taille,
+de modification temporaire pendant la copie même si le contenu est rétabli,
+d'ajout et de suppression d'un fichier. Ils ne réparent ni ne suppriment les
+changements constatés dans le laboratoire pendant les vérifications ; son
+répertoire temporaire est nettoyé à la fin du test.
+
+Deux contre-exemples déterministes illustrent les limites, y compris sur
+Windows :
+
+- une écriture après la dernière lecture peut rendre la copie déjà ancienne
+  au moment où le contrôle l'accepte ;
+- un écrivain synchronisé modifie alternativement les deux fichiers entre les
+  lectures. Chacun des trois passages observe les mêmes valeurs, mais leur
+  combinaison n'a jamais existé simultanément dans la séquence de l'essai.
+
+Ainsi, empreintes et inventaires réduisent certains risques mais ne constituent
+pas une photographie atomique, ne prouvent ni la cohérence applicative ni la
+fermeture de BOITIER et ne détectent pas tous les écrivains. Les scénarios sont
+synthétiques : ils ne prédisent pas la fréquence de ce problème sur le PC de
+l'utilisateur. Il faudrait étudier une mise au repos fiable ou une méthode de
+capture cohérente adaptée aux différents stockages ; aucun dispositif de ce
+laboratoire n'autorise à lui seul l'accès à des données réelles. Tests Windows :
+[49636141362](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49636141362).
