@@ -1,12 +1,12 @@
 // Lance uniquement l'essai Electron fictif sur le runner Windows hébergé.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('Runner Windows fictif obligatoire.');
-const root = await mkdtemp(join(await realpath(tmpdir()), 'BOITIER-STORE-FICTIF-'));
+const root = await mkdtemp(join(tmpdir(), 'BOITIER-STORE-FICTIF-'));
 let child;
 try {
   await writeFile(join(root, 'marqueur.txt'), 'BOITIER-STORE-CI-FICTIF-v1', { flag: 'wx' });
