@@ -243,7 +243,7 @@ async function crossProfileRoot(input: string): Promise<string> {
  */
 type FictionalLocalStorage = { read: () => Promise<string | null>; writeIfEmpty: (value: string) => Promise<boolean> };
 export async function runFictionalCrossProfileLab(stage: 'source' | 'target', directory: string, system: LocalProtector, identity: string, storage: FictionalLocalStorage, anomaly: FictionalIdentityAnomaly | 'none' = 'none', checkpoint?: () => Promise<void>): Promise<void> {
-  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || (anomaly !== 'none' && !(identityAnomalies as readonly string[]).includes(anomaly)) || (stage === 'source' && (anomaly !== 'none' || checkpoint !== undefined))) throw new Error('Scénario fictif invalide.');
+  if ((stage !== 'source' && stage !== 'target') || !/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity) || (anomaly !== 'none' && !(identityAnomalies as readonly string[]).includes(anomaly)) || (stage === 'source' && anomaly !== 'none')) throw new Error('Scénario fictif invalide.');
   const root = await crossProfileRoot(directory);
   const source = join(root, 'coffres-source-fictifs');
   const target = join(root, 'coffres-cible-fictifs');
@@ -259,6 +259,11 @@ export async function runFictionalCrossProfileLab(stage: 'source' | 'target', di
     const raw = await storage.read();
     if (raw !== JSON.stringify(linkedFictionalState(data))) throw new Error('Stockage source non fictif.');
     const local = JSON.parse(raw) as CombinedState;
+    preflightFictionalCombinedState(data, local);
+    const beforeCheckpoint = await inventory(source);
+    // Point d'arrêt fictif avant création de l'archive et de ses métadonnées.
+    if (checkpoint) await checkpoint();
+    if (await storage.read() !== raw || !isDeepStrictEqual(await inventory(source), beforeCheckpoint) || !isDeepStrictEqual(await readExactFictionalVaultFiles(source, system), data)) throw new Error('Source fictive modifiée pendant le contrôle.');
     const recoveryKey = createRecoveryKey();
     // Une archive unique transporte les coffres et le stockage fictif réellement relu.
     const archive = sealTestSnapshot(combinedSnapshot(data, local), recoveryKey);

@@ -30,7 +30,14 @@ try {
   const a = system(), b = system(), sidA = 'S-1-5-21-111-222-333-1001', sidB = 'S-1-5-21-111-222-333-1002';
   const root = await createRoot();
   const sourceStore = storage(fictionalCombinedSourceState()), targetStore = storage();
-  await runFictionalCrossProfileLab('source', root, a, sidA, sourceStore);
+  let sourceCheckpoints = 0;
+  await runFictionalCrossProfileLab('source', root, a, sidA, sourceStore, 'none', async () => {
+    sourceCheckpoints++;
+    assert.equal(await sourceStore.read(), fictionalCombinedSourceState());
+    await assert.rejects(stat(join(root, 'archive-fictive.bin')), { code: 'ENOENT' });
+    await assert.rejects(stat(join(root, 'coffres-cible-fictifs')), { code: 'ENOENT' });
+  });
+  assert.equal(sourceCheckpoints, 1);
   const before = await readFile(join(root, 'coffres-source-fictifs', 'google-accounts.enc'));
   await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidA, targetStore));
   await assert.rejects(runFictionalCrossProfileLab('target', root, a, sidB, targetStore));
@@ -57,6 +64,21 @@ try {
     assert.equal(await sourceStore.read(), fictionalCombinedSourceState(), anomaly);
   }
   await assert.rejects(runFictionalCrossProfileLab('target', root, b, sidB, countedTarget, 'non-autorise'), /Scénario fictif invalide/);
+  const sourceBlockedRoot = await createRoot(), sourceBlockedStorage = storage(fictionalCombinedSourceState());
+  await assert.rejects(runFictionalCrossProfileLab('source', sourceBlockedRoot, a, sidA, sourceBlockedStorage, 'none', async () => { throw new Error('verrou-fictif-perdu'); }), /verrou-fictif-perdu/);
+  assert.equal(await sourceBlockedStorage.read(), fictionalCombinedSourceState());
+  await assert.rejects(stat(join(sourceBlockedRoot, 'archive-fictive.bin')), { code: 'ENOENT' });
+  await assert.rejects(stat(join(sourceBlockedRoot, 'cle-et-identite-fictives.json')), { code: 'ENOENT' });
+  const changedSourceRoot = await createRoot();
+  const changedSourceStore = storage(fictionalCombinedSourceState());
+  const sourceCoffre = join(changedSourceRoot, 'coffres-source-fictifs', 'google-accounts.enc');
+  const tampered = Buffer.from('coffre-altere-par-concurrent-fictif');
+  await assert.rejects(runFictionalCrossProfileLab('source', changedSourceRoot, a, sidA, changedSourceStore, 'none', async () => {
+    await writeFile(sourceCoffre, tampered);
+  }), /Source fictive modifiée pendant le contrôle/);
+  assert.deepEqual(await readFile(sourceCoffre), tampered);
+  assert.equal(await changedSourceStore.read(), fictionalCombinedSourceState());
+  await assert.rejects(stat(join(changedSourceRoot, 'archive-fictive.bin')), { code: 'ENOENT' });
   const invalidStageRoot = await createRoot();
   await assert.rejects(runFictionalCrossProfileLab('source', invalidStageRoot, a, sidA, sourceStore, 'missing-link'), /Scénario fictif invalide/);
   await assert.rejects(stat(join(invalidStageRoot, 'coffres-source-fictifs')), { code: 'ENOENT' });

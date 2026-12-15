@@ -14,14 +14,15 @@ try {
   const directory = process.argv[3];
   const probePhase = process.argv[4];
   const isProbe = stage === 'probe-busy' || stage === 'probe-free';
-  if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || (stage !== 'source' && stage !== 'target' && stage !== 'verify-source' && stage !== 'verify-target' && stage !== 'resume-target' && !isProbe) || !directory || !process.env.PUBLIC || (isProbe && probePhase !== 'target' && probePhase !== 'resume-target')) throw new Error('Scénario CI invalide.');
+  if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || (stage !== 'source' && stage !== 'target' && stage !== 'verify-source' && stage !== 'verify-target' && stage !== 'resume-target' && !isProbe) || !directory || !process.env.PUBLIC || (isProbe && probePhase !== 'source' && probePhase !== 'target' && probePhase !== 'resume-target')) throw new Error('Scénario CI invalide.');
   const root = realpathSync(directory);
   const publicRoot = realpathSync(process.env.PUBLIC);
   if (dirname(root).toLowerCase() !== publicRoot.toLowerCase() || !/^BOITIER-DPAPI-FICTIF-[0-9a-f]{32}$/.test(basename(root)) || readFileSync(join(root, 'marqueur-fictif.txt'), 'utf8') !== 'BOITIER-DPAPI-CI-FICTIF-v1') throw new Error('Dossier CI non autorisé.');
   const output = execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
   const identity = output.match(/S-1-(?:[0-9]+-)*[0-9]+/)?.[0];
   if (!identity) throw new Error('Identité Windows introuvable.');
-  const profile = join(root, stage === 'target' || stage === 'verify-target' || stage === 'resume-target' || isProbe ? 'electron-cible-fictif' : 'electron-source-fictif');
+  const targetProfile = stage === 'target' || stage === 'verify-target' || stage === 'resume-target' || (isProbe && probePhase !== 'source');
+  const profile = join(root, targetProfile ? 'electron-cible-fictif' : 'electron-source-fictif');
   if (stage === 'verify-source' || stage === 'verify-target' || stage === 'resume-target' || isProbe) {
     const info = lstatSync(profile);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Profil fictif invalide.');
@@ -45,8 +46,8 @@ try {
   app.disableHardwareAcceleration();
   // Tous ces processus partagent le nom et le profil cible fictifs ; ils ne
   // prennent jamais le verrou du BOITIER installé ou d'un autre profil.
-  const needsLock = stage === 'target' || stage === 'resume-target' || stage === 'verify-target' || isProbe;
-  if (stage === 'target' || stage === 'resume-target') {
+  const needsLock = stage === 'source' || stage === 'verify-source' || stage === 'target' || stage === 'resume-target' || stage === 'verify-target' || isProbe;
+  if (stage === 'source' || stage === 'target' || stage === 'resume-target') {
     app.on('second-instance', () => {
       try { mark(`signal-verrou-${stage}.ok`); } catch { /* un seul marqueur fictif */ }
     });
@@ -70,7 +71,7 @@ try {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('DPAPI indisponible.');
       if (needsLock && !app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
       const checkpoint = async () => {
-        if ((stage !== 'target' && stage !== 'resume-target') || !app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
+        if ((stage !== 'source' && stage !== 'target' && stage !== 'resume-target') || !app.hasSingleInstanceLock()) throw new Error('Verrou fictif perdu.');
         await new Promise<void>((resolveWait, reject) => {
           const proceed = join(root, `continuer-verrou-${stage}.ok`);
           const timer = setTimeout(() => { watcher.close(); reject(new Error('Attente fictive expirée.')); }, 90000);
@@ -124,7 +125,7 @@ try {
         window = await createWindow(ses);
         store = adapter(window, ses);
         if (await store.read() !== sample) throw new Error('Relecture source fictive échouée.');
-        await runFictionalCrossProfileLab('source', root, sys, identity, store);
+        await runFictionalCrossProfileLab('source', root, sys, identity, store, 'none', checkpoint);
         if (await store.read() !== sample) throw new Error('Stockage source fictif modifié.');
       } else if (stage === 'target') {
         if (await store.read() !== null) throw new Error('Stockage cible fictif non vierge.');

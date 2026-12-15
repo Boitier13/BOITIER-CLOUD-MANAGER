@@ -10,7 +10,7 @@ $createdUser = $false
 $createdRoot = $false
 $cleanupFailure = $false
 $phase = 'préparation du laboratoire'
-$second = $null; $resume = $null
+$first = $null; $second = $null; $resume = $null
 # Uniquement les marqueurs du dossier fictif créé ci-dessous.
 function Wait-FictionalMarker([string]$name, $process) {
   $deadline = [DateTime]::UtcNow.AddSeconds(75)
@@ -23,9 +23,10 @@ function Wait-FictionalMarker([string]$name, $process) {
   }
   if ([IO.File]::ReadAllText($file) -ne 'OK-FICTIF') { throw 'Marqueur fictif invalide.' }
 }
-function Get-FictionalSnapshot {
+function Get-FictionalSnapshot([string]$gatePhase) {
   $records = @()
-  foreach ($dirName in @('coffres-source-fictifs', 'coffres-cible-fictifs')) {
+  $dirs = if ($gatePhase -eq 'source') { @('coffres-source-fictifs') } else { @('coffres-source-fictifs', 'coffres-cible-fictifs') }
+  foreach ($dirName in $dirs) {
     $dir = Join-Path $root $dirName
     if (!(Test-Path -LiteralPath $dir -PathType Container)) { throw 'Coffre fictif absent.' }
     foreach ($entry in @(Get-ChildItem -LiteralPath $dir -File | Sort-Object Name)) {
@@ -33,8 +34,12 @@ function Get-FictionalSnapshot {
     }
   }
   foreach ($name in @('archive-fictive.bin', 'cle-et-identite-fictives.json')) {
-    $records += ($name + ':' + (Get-FileHash -LiteralPath (Join-Path $root $name) -Algorithm SHA256).Hash)
+    $file = Join-Path $root $name
+    if ($gatePhase -eq 'source') {
+      if (Test-Path -LiteralPath $file) { throw 'Archive fictive creee avant autorisation.' }
+    } else { $records += ($name + ':' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) }
   }
+  if ($gatePhase -eq 'source' -and (Test-Path -LiteralPath (Join-Path $root 'coffres-cible-fictifs'))) { throw 'Cible fictive creee avant autorisation.' }
   return ($records -join '|')
 }
 function Invoke-FictionalProbe([string]$mode, [string]$probePhase) {
@@ -42,7 +47,11 @@ function Invoke-FictionalProbe([string]$mode, [string]$probePhase) {
   $oldTemp = $env:TEMP; $oldTmp = $env:TMP
   try {
     $env:TEMP = $root; $env:TMP = $root
-    $probe = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", $mode, "`"$root`"", $probePhase) -Credential $credential -LoadUserProfile -PassThru
+    if ($probePhase -eq 'source') {
+      $probe = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", $mode, "`"$root`"", $probePhase) -PassThru
+    } else {
+      $probe = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", $mode, "`"$root`"", $probePhase) -Credential $credential -LoadUserProfile -PassThru
+    }
     if (!$probe.WaitForExit(45000)) { $probe.Kill(); throw 'Sonde de verrou fictive expirée.' }
     if ($probe.ExitCode -ne 0) { throw 'Sonde de verrou fictive échouée.' }
     $marker = Join-Path $root "verification-$mode-$probePhase.ok"
@@ -54,12 +63,12 @@ function Invoke-FictionalProbe([string]$mode, [string]$probePhase) {
 }
 function Test-FictionalContestedGate([string]$gatePhase, $process) {
   Wait-FictionalMarker "pret-verrou-$gatePhase.ok" $process
-  $before = Get-FictionalSnapshot
+  $before = Get-FictionalSnapshot $gatePhase
   Invoke-FictionalProbe 'probe-busy' $gatePhase
   Wait-FictionalMarker "signal-verrou-$gatePhase.ok" $process
   $process.Refresh()
   if ($process.HasExited) { throw 'Operation fictive interrompue pendant la sonde.' }
-  if ((Get-FictionalSnapshot) -cne $before) { throw 'Les fichiers fictifs ont changé pendant la sonde.' }
+  if ((Get-FictionalSnapshot $gatePhase) -cne $before) { throw 'Les fichiers fictifs ont changé pendant la sonde.' }
   $proceed = Join-Path $root "continuer-verrou-$gatePhase.ok"
   if (Test-Path -LiteralPath $proceed) { throw 'Marqueur fictif de continuation déjà présent.' }
   $pending = $proceed + '.pending'
@@ -108,9 +117,11 @@ try {
   if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $script)) { throw 'Composants de test introuvables.' }
   $phase = 'test du profil Windows source'
   $first = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$script`"", 'source', "`"$root`"") -PassThru
+  Test-FictionalContestedGate 'source' $first
   if (!$first.WaitForExit(60000)) { $first.Kill(); throw 'Test du profil source expiré.' }
   if ($first.ExitCode -ne 0) { throw "Test du profil source échoué ($($first.ExitCode))." }
   if (!(Test-Path -LiteralPath (Join-Path $root 'verification-source.ok'))) { throw 'Vérification source inachevée.' }
+  Invoke-FictionalProbe 'probe-free' 'source'
   $phase = 'test du second profil Windows'
   $credential = [System.Management.Automation.PSCredential]::new(".\$userName", $password)
   # Si l'environnement est hérité, TEMP du runner peut être inaccessible au compte fictif.
@@ -159,7 +170,7 @@ try {
   throw 'Échec du test fictif entre deux profils Windows.'
 } finally {
   # Seulement les processus fictifs créés par ce script sur le runner jetable.
-  foreach ($process in @($second, $resume)) {
+  foreach ($process in @($first, $second, $resume)) {
     if ($null -ne $process) { $process.Refresh(); if (!$process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null } }
   }
   $credential = $null
