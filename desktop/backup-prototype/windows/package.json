@@ -14,6 +14,7 @@
       "package.json",
       "!dist/dpapi-test.cjs",
       "!dist/settings-test.cjs",
+      "!dist/instance-test.cjs",
       "!dist/dpapi-cross-test.cjs"
     ],
     "directories": {

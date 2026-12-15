@@ -280,3 +280,35 @@ du dossier ne sont pas conçus pour des adversaires ou toutes les courses réell
 Aucun traitement automatique d'un verrou orphelin ni restauration atomique de
 production ne sont démontrés. Les seuls dossiers supprimés en fin d'essai sont
 les répertoires temporaires fictifs créés pour cet essai.
+
+## Étude d'une application déjà ouverte
+
+Le BOITIER actuel demande `app.requestSingleInstanceLock()` au démarrage. Si
+une autre instance détient ce verrou, Electron lui envoie un événement
+`second-instance` ; BOITIER tente alors de remettre sa fenêtre au premier plan.
+Le journal est ouvert avant cette demande. Les coffres sont placés dans le
+répertoire calculé par `resolveDataDir`, tandis que le verrou Electron dépend du
+profil et de l'identité d'application : il ne faut pas supposer que toutes les
+versions, installations ou autres programmes partagent le même verrou.
+
+L'essai CI `backup-instance-ci.mjs` utilise seulement des exécutables Electron
+fictifs et des profils créés dans un répertoire temporaire. Il démarre un
+processus fictif qui détient le verrou, demande le même verrou dans un second
+processus et vérifie le refus ainsi que la réception du signal. Il teste aussi
+qu'un processus de maintenance fictif peut conserver le verrou durant une
+opération pendant qu'un autre participant coopérant est refusé. Les processus
+de test sont arrêtés par leur propre orchestrateur ; jamais une vraie application.
+
+Le laboratoire teste en outre un profil différent et un programme fictif qui
+ignore le protocole : un simple verrou d'instance ne garantit pas que personne
+d'autre ne touche aux fichiers. Une vérification ponctuelle « application
+fermée » ne garantit pas non plus qu'elle ne sera pas démarrée ensuite. Demander
+le véritable verrou Electron peut créer des fichiers de profil et provoquer un
+signal à l'instance déjà ouverte ; ce n'est donc **pas** une lecture passive.
+Aucun de ces tests n'interroge ou ne lance l'installation réelle de BOITIER.
+
+Ce test ne fournit pas encore de mécanisme de production : il reste à étudier la
+coordination des versions existantes, de tous les chemins et des processus qui
+ne coopèrent pas, la fermeture normale et l'absence de course entre vérification
+et restauration. Ne pas fermer de force BOITIER ; en cas d'incertitude, ne rien
+modifier. Le point d'entrée de ce test n'est pas inclus dans le portable fictif.

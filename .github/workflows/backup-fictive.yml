@@ -11,6 +11,7 @@ on:
       - 'desktop/test/backup-vault-lab.mjs'
       - 'desktop/test/backup-recovery.mjs'
       - 'desktop/test/backup-settings.mjs'
+      - 'desktop/test/backup-instance-ci.mjs'
       - 'src/store.tsx'
       - 'desktop/test/backup-dpapi-cross.mjs'
       - '.github/workflows/backup-fictive.yml'
@@ -48,6 +49,8 @@ jobs:
           $process = Start-Process -FilePath $exe -ArgumentList @("`"$script`"") -PassThru
           if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Test réglages fictifs expiré' }
           if ($process.ExitCode -ne 0) { throw "Test réglages fictifs échoué ($($process.ExitCode))" }
+      - name: Tester les instances Electron fictives sans toucher à BOITIER
+        run: node desktop/test/backup-instance-ci.mjs
       - name: Tester deux profils Windows distincts avec des comptes fictifs
         shell: pwsh
         run: ./desktop/backup-prototype/windows/cross-profile-ci.ps1

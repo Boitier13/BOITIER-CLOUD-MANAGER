@@ -112,6 +112,7 @@ assert.equal(config.build.appId, 'com.boitier.essaisauvegardefictive');
 assert.equal(config.build.win.target[0].target, 'portable');
 assert.ok(config.build.files.includes('!dist/dpapi-cross-test.cjs'));
 assert.ok(config.build.files.includes('!dist/settings-test.cjs'));
+assert.ok(config.build.files.includes('!dist/instance-test.cjs'));
 assert.ok(config.build.files.includes('!dist/dpapi-test.cjs'), 'le test CI ne fait pas partie de la démonstration utilisateur');
-for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/index.html', 'dist/style.css', 'dist/renderer.js', 'dist/dpapi-test.cjs', 'dist/dpapi-cross-test.cjs', 'dist/settings-test.cjs']) assert.ok((await stat(new URL(file, root))).isFile());
+for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/index.html', 'dist/style.css', 'dist/renderer.js', 'dist/dpapi-test.cjs', 'dist/dpapi-cross-test.cjs', 'dist/settings-test.cjs', 'dist/instance-test.cjs']) assert.ok((await stat(new URL(file, root))).isFile());
 console.log('✔ Essai isolé : 27 comptes fictifs, interface, profil séparé, réseau bloqué et aucune restauration réelle');
