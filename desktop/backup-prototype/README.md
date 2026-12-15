@@ -639,3 +639,30 @@ constats ne fournissent pas encore de protocole sûr pour une sauvegarde réelle
 il faut traiter le journal écrit avant verrou, les chemins réellement utilisés,
 les applications ou versions non coopérantes et les modifications concurrentes,
 sans fermer BOITIER de force ni présumer de l'état de ses données.
+
+## Verrou coopératif du dossier : expérience fictive
+
+Le harnais de démarrage CI essaie maintenant de créer un fichier exclusif dans
+l'AppData temporaire fictif **avant** d'exécuter `init_boot()` et donc avant son
+journal. Il n'accepte que le laboratoire temporaire marqué pour ce test ; ce
+code n'est pas intégré à BOITIER ni au portable de démonstration.
+
+Dans l'essai Windows multiprocessus, un participant garde ce fichier. Deux
+candidats coopérants, utilisant respectivement le même profil Electron et un
+autre profil Electron, sont refusés avant le journal ; le journal, le coffre
+témoin et le verrou sont inchangés. Après libération normale, un candidat peut
+continuer. Une sortie sans nettoyage laisse un verrou orphelin que le candidat
+suivant refuse et conserve. Cette sortie est simulée par `app.exit` sans appeler
+la libération : ce n'est pas une coupure électrique ni un arrêt forcé réel.
+Les profils de ce scénario sont des profils Electron distincts sous le même
+compte Windows, pas deux sessions Windows distinctes.
+
+La limite est également reproduite : un processus fictif avec un autre profil
+Electron qui ignore ce protocole démarre et écrit dans le même journal pendant
+que le verrou est détenu. Une ancienne version de BOITIER ou tout autre
+programme ignorant le protocole pourrait de même le contourner. En outre, la
+libération vérifie un jeton avant suppression mais un remplacement concurrent
+entre vérification et suppression reste possible. Ce verrou expérimental ne
+constitue donc **pas** une protection utilisable pour des données réelles et ne
+prouve pas que BOITIER installé est arrêté ou que ses fichiers sont stables.
+Résultat CI Windows : [49631453783](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49631453783).
