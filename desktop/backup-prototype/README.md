@@ -698,3 +698,35 @@ l'utilisateur. Il faudrait étudier une mise au repos fiable ou une méthode de
 capture cohérente adaptée aux différents stockages ; aucun dispositif de ce
 laboratoire n'autorise à lui seul l'accès à des données réelles. Tests Windows :
 [49636141362](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49636141362).
+
+## Publication coopérative par générations : modèle de laboratoire
+
+`desktop/test/backup-generation.mjs` explore une autre stratégie, en dehors du
+portable et de BOITIER : cinq petits fichiers fictifs représentent les quatre
+coffres et les réglages (27 identifiants inventés, quatre favoris). Un écrivain
+coopérant prépare une nouvelle génération séparée, puis remplace un petit
+manifeste qui la désigne. L'ancienne génération reste disponible au lecteur.
+Les empreintes du manifeste et les références des favoris sont vérifiées.
+
+Dans les essais multiprocessus locaux et sur le runner Windows :
+
+- un lecteur voit l'ancienne génération pendant les écritures partielles puis
+  la nouvelle après publication ; s'il a déjà lu l'ancien manifeste au moment
+  de la publication, il peut terminer avec l'ancienne génération conservée ;
+- une sortie simulée sans nettoyage à chacune des étapes laisse l'ancienne ou
+  la nouvelle génération lisible selon le moment de publication ; le verrou
+  orphelin est conservé et refuse un autre écrivain coopérant ;
+- un second écrivain coopérant est refusé pendant l'opération ; l'altération
+  testée d'un fichier publié est détectée et ce fichier n'est pas réparé.
+
+**Limites importantes :** les fichiers d'entrée sont inventés directement
+sous une forme déjà cohérente. Cette expérience ne résout pas leur capture
+cohérente depuis les vrais coffres et le stockage Chromium, ni la mise au repos
+de BOITIER. Les anciennes versions et autres programmes ne respectent pas
+forcément le protocole ou l'immuabilité des générations. Les empreintes non
+chiffrées ne sont pas une protection contre un acteur qui modifie aussi le
+manifeste. Les sorties sans nettoyage sont des `process.exit`, pas une panne
+électrique ; aucune garantie de durabilité, de `fsync`, de comportement sur
+réseau ou de remplacement atomique dans tous les environnements n'est établie.
+Ce modèle n'est ni un format de sauvegarde réel ni un dispositif de production.
+[Résultat CI Windows 49638256995](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49638256995).
