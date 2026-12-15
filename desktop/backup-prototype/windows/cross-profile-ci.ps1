@@ -58,7 +58,7 @@ function Test-FictionalContestedGate([string]$gatePhase, $process) {
   Invoke-FictionalProbe 'probe-busy' $gatePhase
   Wait-FictionalMarker "signal-verrou-$gatePhase.ok" $process
   $process.Refresh()
-  if ($process.HasExited) { throw 'L’opération fictive s’est arrêtée pendant la sonde.' }
+  if ($process.HasExited) { throw 'Operation fictive interrompue pendant la sonde.' }
   if ((Get-FictionalSnapshot) -cne $before) { throw 'Les fichiers fictifs ont changé pendant la sonde.' }
   $proceed = Join-Path $root "continuer-verrou-$gatePhase.ok"
   if (Test-Path -LiteralPath $proceed) { throw 'Marqueur fictif de continuation déjà présent.' }
