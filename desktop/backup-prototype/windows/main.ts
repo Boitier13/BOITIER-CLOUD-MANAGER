@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDemo, fakeLegacySnapshot, verifyDemo } from '../demo.ts';
-import { createFictionalCombinedDemo } from '../vault-lab.ts';
-import { createRecoveryKey, sealTestSnapshot } from '../memory.ts';
-import { verifyFictionalFile, writeFictionalFile } from '../files.ts';
+import { createFictionalCombinedDemo, reconstructFictionalCombinedDemo, verifyFictionalCombinedDemo } from '../vault-lab.ts';
+import { createRecoveryKey, openTestSnapshot, sealTestSnapshot } from '../memory.ts';
+import { readFictionalFileArchive, verifyFictionalFile, writeFictionalFile } from '../files.ts';
 import { localFileKey } from './url-policy.ts';
 
 // Avant app.ready : profil Chromium entièrement distinct, même si BOITIER est ouvert.
@@ -78,6 +78,29 @@ void app.whenReady().then(() => {
       return { status: 'verified', count: checked.count, favoritesCount: checked.favoritesCount };
     } catch { return { status: 'invalid' }; }
   });
+  // Le chemin vient uniquement d'un dialogue natif ; aucune cible réelle.
+  ipcMain.handle('fictif:reconstruct-file', async (event, key: unknown) => {
+    if (!fromWindow(event.sender.id)) throw new Error('Accès refusé.');
+    if (typeof key !== 'string' || key.length !== 43) return { status: 'invalid' };
+    const choice = await dialog.showOpenDialog(win, { title: 'Choisir un fichier combiné fictif', properties: ['openFile'], filters: [{ name: 'Sauvegarde fictive BOITIER', extensions: ['bcmtest'] }] });
+    if (choice.canceled || choice.filePaths.length !== 1) return { status: 'cancelled' };
+    let opened;
+    try {
+      const archive = await readFictionalFileArchive(choice.filePaths[0], key, forbiddenRoots);
+      opened = openTestSnapshot(Buffer.from(archive, 'base64'), key);
+    } catch { return { status: 'invalid' }; }
+    // Les anciens fichiers restent lisibles mais ne représentent pas quatre coffres.
+    try { verifyFictionalCombinedDemo(opened); }
+    catch { return { status: 'unsupported' }; }
+    if (!safeStorage.isEncryptionAvailable()) return { status: 'unavailable' };
+    try {
+      const result = await reconstructFictionalCombinedDemo(opened, {
+        protect: plain => safeStorage.encryptString(plain),
+        unprotect: cipher => { try { return safeStorage.decryptString(cipher); } catch { return null; } },
+      });
+      return { status: 'reconstructed', ...result };
+    } catch { return { status: 'error' }; }
+  });
   const loaded = win.loadFile(join(__dirname, 'index.html'));
   // Autocontrôle Windows déclenché explicitement par la CI, jamais au démarrage normal.
   if (process.argv.includes('--fictif-smoke-test')) {
@@ -119,6 +142,13 @@ void app.whenReady().then(() => {
           const saved = await writeFictionalFile(smokeDir, sample.key, sample.archive, forbiddenRoots);
           const checked = await verifyFictionalFile(join(smokeDir, saved.name), sample.key, forbiddenRoots);
           if (checked.count !== 27 || checked.favoritesCount !== 4) { app.exit(10); return; }
+          const fileArchive = await readFictionalFileArchive(join(smokeDir, saved.name), sample.key, forbiddenRoots);
+          const opened = openTestSnapshot(Buffer.from(fileArchive, 'base64'), sample.key);
+          const restored = await reconstructFictionalCombinedDemo(opened, {
+            protect: plain => safeStorage.encryptString(plain),
+            unprotect: cipher => { try { return safeStorage.decryptString(cipher); } catch { return null; } },
+          });
+          if (restored.count !== 27 || restored.favoritesCount !== 4 || restored.vaultCount !== 4) { app.exit(14); return; }
           const previousSample = createDemo();
           const previous = await writeFictionalFile(smokeDir, previousSample.key, previousSample.archive, forbiddenRoots);
           const previousResult = await verifyFictionalFile(join(smokeDir, previous.name), previousSample.key, forbiddenRoots);

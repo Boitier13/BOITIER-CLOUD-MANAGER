@@ -649,6 +649,33 @@ export async function createFictionalCombinedDemo(system: LocalProtector): Promi
   }
 }
 
+/**
+ * Reconstitue uniquement une archive combinée exactement fictive dans un
+ * nouveau dossier temporaire. Les réglages sont vérifiés en mémoire, sans
+ * écriture dans Chromium ni interaction avec l'application installée.
+ */
+export async function reconstructFictionalCombinedDemo(opened: TestSnapshot, system: LocalProtector): Promise<{ count: number; favoritesCount: number; vaultCount: number }> {
+  // Avant toute création de dossier : rejet des archives autres que la fixture.
+  const recovered = decodeCombinedSnapshot(opened);
+  const state = { ...recovered.state, settings: { ...recovered.state.settings, downloadFolder: '' } };
+  preflightFictionalCombinedState(recovered.data, state);
+  const root = await mkdtemp(join(tmpdir(), 'BOITIER-RECONSTITUTION-FICTIVE-'));
+  try {
+    const target = join(root, 'coffres-cibles');
+    await mkdir(target);
+    await writeVaults(target, system, recovered.data);
+    const reread = await readExactFictionalVaultFiles(target, system);
+    preflightFictionalCombinedState(reread, state);
+    if (!isDeepStrictEqual(reread, recovered.data) || state.accounts.length !== 27 || state.favorites.length !== 4 || state.settings.downloadFolder !== '') throw new Error('Reconstitution fictive incomplète.');
+    const encrypted = await Promise.all(filenames.map(name => readFile(join(target, name))));
+    if (encrypted.some(bytes => bytes.includes(Buffer.from('fictif')))) throw new Error('Protection fictive indisponible.');
+    return { count: state.accounts.length, favoritesCount: state.favorites.length, vaultCount: filenames.length };
+  } finally {
+    // Exclusivement le répertoire temporaire créé pour cet essai.
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 /** Scénario fermé, seul un dossier temporaire créé par le test est manipulé. */
 export async function runFictionalCombinedLab(scenario: CombinedScenario = 'success', system?: LocalProtector): Promise<{
   result: 'success' | 'blocked'; sourceUnchanged: boolean; destinationUnchanged: boolean; counts: typeof counts; matchedFavorites: number; restoredState: string | null; blockedAt: string | null; targetPrepareStarted: boolean; preparationExists: boolean;

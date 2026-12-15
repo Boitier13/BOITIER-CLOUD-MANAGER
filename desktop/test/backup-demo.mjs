@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile, stat, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { createFictionalCombinedDemo } from '../backup-prototype/vault-lab.ts';
-import { writeFictionalFile, verifyFictionalFile } from '../backup-prototype/files.ts';
+import { createFictionalCombinedDemo, reconstructFictionalCombinedDemo, verifyFictionalCombinedDemo } from '../backup-prototype/vault-lab.ts';
+import { readFictionalFileArchive, writeFictionalFile, verifyFictionalFile } from '../backup-prototype/files.ts';
 import { runInNewContext } from 'node:vm';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -32,6 +32,20 @@ let combinedDemo;
 try {
   for (const name of Object.keys(oldTemps)) process.env[name] = isolatedTemp;
   combinedDemo = await createFictionalCombinedDemo(testSystem);
+  assert.deepEqual(await readdir(isolatedTemp), []);
+  const opened = openTestSnapshot(Buffer.from(combinedDemo.archive, 'base64'), combinedDemo.key);
+  assert.deepEqual(await reconstructFictionalCombinedDemo(opened, testSystem), { count: 27, favoritesCount: 4, vaultCount: 4 });
+  assert.deepEqual(await readdir(isolatedTemp), []);
+  // Les anciens formats sont refusés avant toute création de dossier cible.
+  assert.throws(() => verifyFictionalCombinedDemo(fakeSnapshot()));
+  await assert.rejects(reconstructFictionalCombinedDemo(fakeSnapshot(), testSystem));
+  const alien = structuredClone(opened); alien.accounts[0].label = 'valeur-exterieure-non-autorisee';
+  await assert.rejects(reconstructFictionalCombinedDemo(alien, testSystem));
+  assert.deepEqual(await readdir(isolatedTemp), []);
+  let restoreOperations = 0;
+  const failingRestore = { protect: text => ++restoreOperations === 3 ? null : testSystem.protect(text), unprotect: testSystem.unprotect };
+  await assert.rejects(reconstructFictionalCombinedDemo(opened, failingRestore));
+  assert.ok(restoreOperations >= 3);
   assert.deepEqual(await readdir(isolatedTemp), []);
   let operations = 0;
   const failingSystem = { protect: text => ++operations === 3 ? null : testSystem.protect(text), unprotect: testSystem.unprotect };
@@ -92,6 +106,13 @@ try {
   }, readFile: async key => {
     try { return { status: 'verified', ...(await verifyFictionalFile(file, key, [forbidden])) }; }
     catch { return { status: 'invalid' }; }
+  }, reconstructFile: async key => {
+    let opened;
+    try { opened = openTestSnapshot(Buffer.from(await readFictionalFileArchive(file, key, [forbidden]), 'base64'), key); }
+    catch { return { status: 'invalid' }; }
+    try { verifyFictionalCombinedDemo(opened); } catch { return { status: 'unsupported' }; }
+    try { return { status: 'reconstructed', ...(await reconstructFictionalCombinedDemo(opened, testSystem)) }; }
+    catch { return { status: 'error' }; }
   } };
   const makeDom = () => {
     const d = new JSDOM(html, { runScripts: 'outside-only', url: 'file:///fictif/index.html' });
@@ -115,6 +136,7 @@ try {
   assert.equal(id('key').type, 'password');
   id('app-open').click();
   assert.equal(id('create').disabled, true);
+  assert.equal(id('reconstruct-file').disabled, true);
   id('create').click();
   assert.equal(calls, 0);
   id('app-closed').click();
@@ -146,12 +168,22 @@ try {
   dom.window.close();
   // Une nouvelle fenêtre n'a pas d'archive en mémoire, mais relit le fichier.
   const reopened = makeDom(), doc2 = reopened.window.document;
+  assert.equal(doc2.getElementById('key').type, 'password');
+  doc2.getElementById('reconstruct-file').click();
+  assert.match(doc2.getElementById('reconstruction-result').textContent, /Indique d’abord la clé/);
+  await waitFor(() => !doc2.getElementById('reconstruct-file').disabled);
   doc2.getElementById('key').value = createRecoveryKey();
+  doc2.getElementById('reconstruct-file').click();
+  await waitFor(() => /incorrecte/.test(doc2.getElementById('reconstruction-result').textContent));
   doc2.getElementById('read-file').click();
   await waitFor(() => /incorrecte/.test(doc2.getElementById('read-result').textContent));
   doc2.getElementById('key').value = savedKey;
   doc2.getElementById('read-file').click();
   await waitFor(() => /27 comptes fictifs relus.*4 favoris fictifs vérifiés/.test(doc2.getElementById('read-result').textContent));
+  doc2.getElementById('reconstruct-file').click();
+  await waitFor(() => /4 coffres et 27 comptes fictifs reconstitués.*4 favoris/.test(doc2.getElementById('reconstruction-result').textContent));
+  assert.match(doc2.getElementById('reconstruction-result').textContent, /Aucun compte réel restauré/);
+  assert.deepEqual(await readFile(originalFile), originalBytes);
   // Altère seulement une copie créée dans notre laboratoire, jamais l'original.
   const damaged = Buffer.from(originalBytes); damaged[damaged.length - 1] ^= 1;
   const damagedFile = join(output, 'BOITIER-ESSAI-FICTIF-000000000000000000000001.bcmtest');
@@ -159,6 +191,8 @@ try {
   file = damagedFile;
   doc2.getElementById('read-file').click();
   await waitFor(() => /incorrecte ou fichier de test invalide/.test(doc2.getElementById('read-result').textContent));
+  doc2.getElementById('reconstruct-file').click();
+  await waitFor(() => /incorrecte ou fichier de test invalide/.test(doc2.getElementById('reconstruction-result').textContent));
   assert.deepEqual(await readFile(damagedFile), damaged);
   assert.deepEqual(await readFile(originalFile), originalBytes);
   const legacy = await writeFictionalFile(output, legacyKey, legacyArchive, [forbidden]);
@@ -168,17 +202,29 @@ try {
   doc2.getElementById('read-file').click();
   await waitFor(() => /27 comptes fictifs relus.*0 favoris fictifs.*ancien fichier sans favoris/.test(doc2.getElementById('read-result').textContent));
   assert.deepEqual(await readFile(file), legacyBefore);
+  doc2.getElementById('reconstruct-file').click();
+  await waitFor(() => /Ancien fichier fictif/.test(doc2.getElementById('reconstruction-result').textContent));
+  assert.deepEqual(await readFile(file), legacyBefore);
   const previousFile = await writeFictionalFile(output, demo.key, demo.archive, [forbidden]);
   file = join(output, previousFile.name);
   const previousBytes = await readFile(file);
   doc2.getElementById('key').value = demo.key;
+  doc2.getElementById('key').dispatchEvent(new reopened.window.Event('input', { bubbles: true }));
   doc2.getElementById('read-file').click();
   await waitFor(() => /27 comptes fictifs relus.*4 favoris fictifs vérifiés/.test(doc2.getElementById('read-result').textContent));
+  assert.deepEqual(await readFile(file), previousBytes);
+  doc2.getElementById('reconstruct-file').click();
+  await waitFor(() => /Ancien fichier fictif/.test(doc2.getElementById('reconstruction-result').textContent));
   assert.deepEqual(await readFile(file), previousBytes);
   reopened.window.close();
 } finally { await rm(testDir, { recursive: true, force: true }); }
 
 // Lance le bundle principal avec Electron simulé, sans lire les vrais profils.
+const ipcRoot = await mkdtemp(join(tmpdir(), 'BOITIER-IPC-FICTIF-'));
+try {
+const ipcAppData = join(ipcRoot, 'appdata-fictif'), ipcProfile = join(ipcRoot, 'profil-fictif'), ipcOutput = join(ipcRoot, 'sortie-fictive');
+await mkdir(ipcAppData); await mkdir(ipcProfile); await mkdir(ipcOutput);
+let dialogAnswer = { canceled: true, filePaths: [] };
 const bundle = await readFile(new URL('dist/main.cjs', root), 'utf8');
 const paths = [];
 const handlers = new Map();
@@ -190,8 +236,8 @@ let navigateHandler;
 let loaded;
 const electron = {
   safeStorage: { isEncryptionAvailable: () => true, encryptString: testSystem.protect, decryptString: bytes => { const plain = testSystem.unprotect(bytes); if (plain === null) throw new Error('Erreur fictive'); return plain; } },
-  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-  app: { getPath: () => '/FAUX-APPDATA', setName() {}, setPath: (name, path) => paths.push([name, path]), disableHardwareAcceleration() {}, whenReady: async () => {}, on() {}, quit() {} },
+  dialog: { showOpenDialog: async () => dialogAnswer },
+  app: { getPath: () => ipcAppData, setName() {}, setPath: (name, path) => paths.push([name, path]), disableHardwareAcceleration() {}, whenReady: async () => {}, on() {}, quit() {} },
   session: { defaultSession: { webRequest: { onBeforeRequest: (f) => { beforeRequest = f; } }, setPermissionRequestHandler: (f) => { permission = f; } } },
   ipcMain: { handle: (name, f) => handlers.set(name, f) },
   BrowserWindow: class {
@@ -203,13 +249,13 @@ const electron = {
 const realRequire = createRequire(import.meta.url);
 const mockRequire = (name) => {
   if (name === 'electron') return electron;
-  if (name === 'node:fs') return { mkdtempSync: (p) => { assert.match(p, /BOITIER-ESSAI-SAUVEGARDE-/); return '/FAUX-PROFIL-ISOLE'; } };
+  if (name === 'node:fs') return { mkdtempSync: (p) => { assert.match(p, /BOITIER-ESSAI-SAUVEGARDE-/); return ipcProfile; } };
   return realRequire(name);
 };
 const fakeDir = resolve('fake-prototype-window', 'dist');
 runInNewContext(bundle, { require: mockRequire, __dirname: fakeDir, Buffer, console, process, URL, performance, setTimeout, clearTimeout });
 await new Promise((resolve) => setImmediate(resolve));
-assert.deepEqual(paths, [['userData', '/FAUX-PROFIL-ISOLE'], ['sessionData', '/FAUX-PROFIL-ISOLE']]);
+assert.deepEqual(paths, [['userData', ipcProfile], ['sessionData', ipcProfile]]);
 assert.equal(windowOptions.webPreferences.nodeIntegration, false);
 assert.equal(windowOptions.webPreferences.contextIsolation, true);
 assert.equal(windowOptions.webPreferences.sandbox, true);
@@ -237,6 +283,38 @@ await assert.rejects(handlers.get('fictif:save-file')({ sender: { id: 8 } }, via
 assert.equal((await handlers.get('fictif:save-file')({ sender: { id: 7 } }, viaIpc.key, viaIpc.archive)).status, 'cancelled');
 assert.equal((await handlers.get('fictif:read-file')({ sender: { id: 7 } }, viaIpc.key)).status, 'cancelled');
 await assert.rejects(handlers.get('fictif:read-file')({ sender: { id: 8 } }, viaIpc.key));
+await assert.rejects(handlers.get('fictif:reconstruct-file')({ sender: { id: 8 } }, viaIpc.key));
+assert.equal((await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, viaIpc.key)).status, 'cancelled');
+assert.equal((await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, 'cle-invalide')).status, 'invalid');
+// Le chemin ne vient pas du renderer mais du sélecteur natif simulé.
+dialogAnswer = { canceled: false, filePaths: [ipcOutput] };
+const savedIpc = await handlers.get('fictif:save-file')({ sender: { id: 7 } }, viaIpc.key, viaIpc.archive);
+assert.equal(savedIpc.status, 'saved');
+const ipcFile = join(ipcOutput, savedIpc.name), ipcBytes = await readFile(ipcFile);
+dialogAnswer = { canceled: false, filePaths: [ipcFile] };
+const reconstructed = await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, viaIpc.key, '/chemin-ignored');
+assert.equal(reconstructed.status, 'reconstructed');
+assert.equal(reconstructed.count, 27);
+assert.equal(reconstructed.favoritesCount, 4);
+assert.equal(reconstructed.vaultCount, 4);
+assert.deepEqual(Object.keys(reconstructed).sort(), ['count', 'favoritesCount', 'status', 'vaultCount']);
+assert.deepEqual(await readFile(ipcFile), ipcBytes);
+assert.equal((await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, createRecoveryKey())).status, 'invalid');
+electron.safeStorage.isEncryptionAvailable = () => false;
+assert.equal((await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, viaIpc.key)).status, 'unavailable');
+electron.safeStorage.isEncryptionAvailable = () => true;
+assert.deepEqual(await readFile(ipcFile), ipcBytes);
+const old = await writeFictionalFile(ipcOutput, demo.key, demo.archive, [ipcAppData, ipcProfile]);
+const oldFile = join(ipcOutput, old.name), oldBytes = await readFile(oldFile);
+dialogAnswer = { canceled: false, filePaths: [oldFile] };
+assert.equal((await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, demo.key)).status, 'unsupported');
+assert.deepEqual(await readFile(oldFile), oldBytes);
+// Même un fichier au nom attendu est refusé dans un AppData fictif.
+const blockedFile = join(ipcAppData, 'BOITIER-ESSAI-FICTIF-000000000000000000000002.bcmtest');
+await writeFile(blockedFile, ipcBytes, { flag: 'wx' });
+dialogAnswer = { canceled: false, filePaths: [blockedFile] };
+assert.equal((await handlers.get('fictif:reconstruct-file')({ sender: { id: 7 } }, viaIpc.key)).status, 'invalid');
+assert.deepEqual(await readFile(blockedFile), ipcBytes);
 const config = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
 assert.equal(config.build.appId, 'com.boitier.essaisauvegardefictive');
 assert.equal(config.build.win.target[0].target, 'portable');
@@ -245,5 +323,5 @@ assert.ok(config.build.files.includes('!dist/settings-test.cjs'));
 assert.ok(config.build.files.includes('!dist/instance-test.cjs'));
 assert.ok(config.build.files.includes('!dist/dpapi-test.cjs'), 'le test CI ne fait pas partie de la démonstration utilisateur');
 for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/index.html', 'dist/style.css', 'dist/renderer.js', 'dist/dpapi-test.cjs', 'dist/dpapi-cross-test.cjs', 'dist/settings-test.cjs', 'dist/instance-test.cjs']) assert.ok((await stat(new URL(file, root))).isFile());
-simulatedKey.fill(0);
-console.log('✔ Essai isolé : archive des quatre coffres fictifs, anciens fichiers acceptés, interface et réseau bloqué');
+} finally { simulatedKey.fill(0); await rm(ipcRoot, { recursive: true, force: true }); }
+console.log('✔ Essai isolé : reconstitution fictive, anciens fichiers préservés, interface et réseau bloqué');

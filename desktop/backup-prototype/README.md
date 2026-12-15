@@ -484,8 +484,30 @@ La vérification n'accepte que les trois jeux fictifs exacts : les deux anciens
 formats simples ou l'archive combinée de laboratoire. Les anciens fichiers
 restent lisibles avec leur clé respective, sans conversion ni modification ;
 les versions antérieures de la fenêtre ne lisent pas le nouveau format combiné.
-La fenêtre vérifie le contenu mais ne restaure rien. Elle ne lit pas le vrai
-stockage Chromium, ne teste pas deux identités Windows et son bouton ouvert/fermé
+La fenêtre vérifie le contenu et peut reconstituer les coffres fictifs seulement
+dans un dossier temporaire séparé ; elle n'installe rien dans BOITIER. Elle ne
+lit pas le vrai stockage Chromium, ne teste pas deux identités Windows et son bouton ouvert/fermé
 ne vérifie ni ne verrouille BOITIER. Le parcours complet à deux identités reste
 un essai CI distinct. Aucun fournisseur n'est contacté et la version n'est pas
 une solution de sauvegarde utilisable pour des comptes ou réglages réels.
+
+
+## Reconstitution fictive déclenchée dans la fenêtre
+
+La version 0.1.4 permet de sélectionner un fichier combiné fictif via un dialogue
+natif et de reconstituer ses quatre coffres dans un nouveau répertoire temporaire
+isolé. Le fichier et la clé sont vérifiés avant la création de ce répertoire ;
+seule la fixture combinée exacte est acceptée. Après relecture stricte des quatre
+coffres protégés par `safeStorage` (DPAPI sous Windows), les associations et les
+réglages fictifs sont vérifiés **en mémoire**, puis le répertoire temporaire est
+normalement supprimé. L'interface ne reçoit que les nombres vérifiés. Aucun état
+n'est écrit dans le Chromium de BOITIER, aucun fournisseur n'est contacté et
+aucun chemin de cible utilisateur n'est accepté.
+
+Les fichiers fictifs simples antérieurs restent lisibles mais sont refusés pour
+cette reconstitution car ils ne contiennent pas les quatre coffres. Les tests
+couvrent également mauvaise clé, archive altérée, données étrangères, échec de
+chiffrement, refus AppData, suppression normale du répertoire temporaire et
+préservation du fichier source ; une interruption brutale peut laisser des
+fichiers de test temporaires. Ce parcours ne démontre pas une migration réelle,
+une réinstallation Windows ou une restauration transactionnelle.

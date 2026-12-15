@@ -4,10 +4,11 @@ const result = document.getElementById('result');
 const toggleKey = document.getElementById('toggle-key');
 const saveResult = document.getElementById('save-result');
 const readResult = document.getElementById('read-result');
+const reconstructionResult = document.getElementById('reconstruction-result');
 const closed = document.getElementById('app-closed');
 const open = document.getElementById('app-open');
 const guard = document.getElementById('guard-status');
-const actions = ['create', 'verify', 'save-file', 'read-file'].map(id => document.getElementById(id));
+const actions = ['create', 'verify', 'save-file', 'read-file', 'reconstruct-file'].map(id => document.getElementById(id));
 let archive = null;
 let appOpen = false;
 let busy = false;
@@ -36,7 +37,7 @@ function setKeyVisible(visible) {
   toggleKey.setAttribute('aria-pressed', String(visible));
 }
 toggleKey.addEventListener('click', () => setKeyVisible(key.type === 'password'));
-key.addEventListener('input', () => { message(result, ''); message(readResult, ''); });
+key.addEventListener('input', () => { message(result, ''); message(readResult, ''); message(reconstructionResult, ''); });
 closed.addEventListener('click', () => { if (!busy) { appOpen = false; update(); } });
 open.addEventListener('click', () => { if (!busy) { appOpen = true; update(); } });
 document.getElementById('create').addEventListener('click', () => void run(async () => {
@@ -45,7 +46,7 @@ document.getElementById('create').addEventListener('click', () => void run(async
     setKeyVisible(false);
     key.value = demo.key; archive = demo.archive;
     message(result, 'Essai chiffré créé en mémoire depuis quatre coffres fictifs : 27 comptes et 4 favoris inventés. Aucun fichier de sauvegarde enregistré par cette action.', 'success');
-    message(saveResult, ''); message(readResult, '');
+    message(saveResult, ''); message(readResult, ''); message(reconstructionResult, '');
   } catch { message(result, 'Création de l’essai fictif impossible : chiffrement local ou dossier temporaire indisponible.', 'error'); }
 }));
 document.getElementById('verify').addEventListener('click', () => void run(async () => {
@@ -72,5 +73,18 @@ document.getElementById('read-file').addEventListener('click', () => void run(as
     else if (answer.status === 'verified') message(readResult, `${answer.count} comptes fictifs relus depuis le fichier ; ${answer.favoritesCount} favoris fictifs ${answer.favoritesCount === 0 ? "(ancien fichier sans favoris)" : "vérifiés"}. Aucun compte réel restauré.`, 'success');
     else message(readResult, 'Clé fictive incorrecte ou fichier de test invalide ou inaccessible.', 'error');
   } catch { message(readResult, 'Lecture du fichier fictif impossible.', 'error'); }
+}));
+document.getElementById('reconstruct-file').addEventListener('click', () => void run(async () => {
+  if (!key.value.trim()) { message(reconstructionResult, 'Indique d’abord la clé fictive correspondante.', 'error'); return; }
+  try {
+    message(reconstructionResult, 'Choisis le fichier fictif à vérifier.');
+    const answer = await window.fictif.reconstructFile(key.value.trim());
+    if (answer.status === 'cancelled') message(reconstructionResult, 'Reconstitution fictive annulée.');
+    else if (answer.status === 'unsupported') message(reconstructionResult, 'Ancien fichier fictif : sa lecture reste possible, mais il ne contient pas les quatre coffres de cet essai.', 'error');
+    else if (answer.status === 'invalid') message(reconstructionResult, 'Clé fictive incorrecte ou fichier de test invalide ou inaccessible.', 'error');
+    else if (answer.status === 'unavailable') message(reconstructionResult, 'Chiffrement local indisponible : essai fictif non réalisé.', 'error');
+    else if (answer.status === 'reconstructed') message(reconstructionResult, `${answer.vaultCount} coffres et ${answer.count} comptes fictifs reconstitués et vérifiés ; ${answer.favoritesCount} favoris et les réglages fictifs vérifiés en mémoire. Aucun compte réel restauré.`, 'success');
+    else message(reconstructionResult, 'Reconstitution fictive impossible. Un dossier temporaire de test peut subsister.', 'error');
+  } catch { message(reconstructionResult, 'Reconstitution fictive impossible. Un dossier temporaire de test peut subsister.', 'error'); }
 }));
 update();

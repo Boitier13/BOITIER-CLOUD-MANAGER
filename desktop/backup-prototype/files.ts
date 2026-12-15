@@ -42,8 +42,8 @@ export async function writeFictionalFile(directory: string, key: string, archive
   return { name };
 }
 
-/** N'ouvre que les fichiers portant le nom et le format précis de cet essai. */
-export async function verifyFictionalFile(file: string, key: string, forbiddenRoots: string[]): Promise<{ count: number; favoritesCount: number }> {
+/** Lit un fichier d'essai validé ; le contenu reste dans le processus principal. */
+export async function readFictionalFileArchive(file: string, key: string, forbiddenRoots: string[]): Promise<string> {
   if (!isAbsolute(file) || !FILE_NAME.test(basename(file))) throw new Error('Ce fichier ne porte pas le nom attendu pour un essai fictif.');
   const folder = await safeDirectory(dirname(file), forbiddenRoots);
   const resolved = join(folder, basename(file));
@@ -60,6 +60,14 @@ export async function verifyFictionalFile(file: string, key: string, forbiddenRo
       if (!bytesRead) throw new Error('Fichier fictif incomplet.');
       offset += bytesRead;
     }
-    return verifyDemo(key, bytes.toString('base64'));
+    const archive = bytes.toString('base64');
+    verifyDemo(key, archive);
+    return archive;
   } finally { await handle.close(); }
+}
+
+/** N'ouvre que les fichiers portant le nom et le format précis de cet essai. */
+export async function verifyFictionalFile(file: string, key: string, forbiddenRoots: string[]): Promise<{ count: number; favoritesCount: number }> {
+  const archive = await readFictionalFileArchive(file, key, forbiddenRoots);
+  return verifyDemo(key, archive);
 }
