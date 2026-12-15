@@ -21,6 +21,7 @@ on:
       - 'desktop/test/backup-generation.mjs'
       - 'desktop/test/backup-quiescence.mjs'
       - 'desktop/test/backup-process-observation.mjs'
+      - 'desktop/test/backup-store-guard-ci.mjs'
       - 'desktop/boot.ts'
       - 'desktop/main.ts'
       - 'desktop/log.ts'
@@ -62,6 +63,8 @@ jobs:
           $process = Start-Process -FilePath $exe -ArgumentList @("`"$script`"") -PassThru
           if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Test réglages fictifs expiré' }
           if ($process.ExitCode -ne 0) { throw "Test réglages fictifs échoué ($($process.ExitCode))" }
+      - name: Tester le vrai Store sous garde fictive dans Chromium isolé
+        run: node desktop/test/backup-store-guard-ci.mjs
       - name: Tester les instances Electron fictives sans toucher à BOITIER
         run: node desktop/test/backup-instance-ci.mjs
       - name: Tester le démarrage BOITIER isolé et les chemins fictifs
