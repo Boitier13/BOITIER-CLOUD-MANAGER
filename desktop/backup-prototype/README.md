@@ -1062,3 +1062,28 @@ fiable ; la confirmation seule ne prouve pas l'absence de données.
 Ces essais ne détectent ni ne modifient une installation réelle. Aucun
 fournisseur n'est contacté et la garde n'est pas intégrée à BOITIER ou au
 portable fictif. [CI Windows 49682529862](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49682529862).
+
+## Relancement fictif limité à l'état initial exact
+
+L'expérience précédente a été prolongée : si et seulement si le harnais injecte
+l'observation « coffres vides » et si les réglages correspondent **exactement**
+à la sérialisation initiale actuellement produite par le Store, la garde fictive
+accepte leur relancement sans nouvelle confirmation. Le cycle complet a réussi
+avec le vrai Store dans une partition Chromium isolée ; la valeur initiale est
+identique après réouverture. Un état de coffres inconnu ou contenant des comptes
+reste bloqué, même avec confirmation.
+
+La restriction est volontaire. Un autre essai Chromium confirme que, sans
+compte reconnu, le chargeur actuel revient aux réglages par défaut : des réglages
+fictifs personnalisés sont donc perdus si le Store est monté sans garde. La garde
+refuse cette variante et les cas incohérents testés, en laissant les valeurs
+inchangées après réouverture. Les tests locaux refusent aussi des modifications
+de format, d'autres réglages et des références orphelines.
+
+Cette solution ne prend pas en charge les réglages personnalisés sans compte ;
+elle peut bloquer des états valides, même simplement sérialisés différemment.
+L'observation « vide » reste supposée par le test et ne prouve pas l'absence de
+vraies données. Une évolution du Store, une écriture concurrente ou une erreur de
+stockage exigeraient d'autres contrôles. Ni le Store de production, ni BOITIER
+installé, ni le portable ne sont modifiés par cette garde expérimentale.
+[CI Windows 49687210978](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49687210978).
