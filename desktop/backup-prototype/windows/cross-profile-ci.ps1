@@ -115,6 +115,7 @@ try {
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/closed-copy-test.cjs' -Destination (Join-Path $root 'lecture-copie-fictive.cjs')
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/private-copy-cross-probe.ps1' -Destination (Join-Path $root 'sonde-privee-fictive.ps1')
   Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/startup-renderer-test.js' -Destination (Join-Path $root 'test-demarrage-fictif.js')
+  Copy-Item -LiteralPath 'desktop/backup-prototype/windows/dist/guarded-store-renderer.js' -Destination (Join-Path $root 'garde-store-fictive.js')
   $exe = Join-Path $root 'electron/electron.exe'
   $script = Join-Path $root 'test-fictif.cjs'
   if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath $script)) { throw 'Composants de test introuvables.' }
@@ -232,6 +233,14 @@ try {
   Test-PrivateCopyAccess 'liste'
   Test-PrivateCopyAccess 'coffre'
   Test-PrivateCopyAccess 'stockage'
+  $phase = 'precontrole depuis coffres fictifs copies'
+  $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'observation-coffres') -PassThru
+  if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Observation fictive expiree.' }
+  if ($copyProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $root 'verification-observation-coffres.ok'))) { throw 'Observation fictive inachevee.' }
+  if ((Get-ClosedSourceDigest) -cne $closedBefore) { throw 'Source fictive modifiee pendant observation.' }
+  if ((Test-Path -LiteralPath (Join-Path $root 'archive-apres-fermeture.bin')) -or (Test-Path -LiteralPath (Join-Path $root 'cle-apres-fermeture.json'))) { throw 'Archive fictive prematuree.' }
+  if ((Get-TruncatedCopyDigest) -cne $truncatedBefore -or (Get-FileHash -LiteralPath $partialFile -Algorithm SHA256).Hash -cne $partialHash) { throw 'Preparations fictives modifiees.' }
+  Test-PrivateCopyAccess 'coffre'
   $phase = 'interruption simulee de lecture de la copie fictive'
   $copyProcess = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @("`"$copyScript`"", "`"$root`"", 'interruption-fictive') -PassThru
   if (!$copyProcess.WaitForExit(90000)) { $copyProcess.Kill(); throw 'Interruption fictive expiree.' }
@@ -300,6 +309,7 @@ try {
   # Message contrôlé : ne pas publier de valeur de compte, clé ou mot de passe.
   Write-Output "::error::Échec de l’étape : $phase"
   if ($null -ne $first -and $first.HasExited -and $phase -eq 'test du profil Windows source') { Write-Output "::error::Code source : $($first.ExitCode)" }
+  if ($null -ne $copyProcess -and $copyProcess.HasExited -and $phase -eq 'precontrole depuis coffres fictifs copies') { Write-Output "::error::Code observation fictive : $($copyProcess.ExitCode)" }
   if ($null -ne $second -and $second.HasExited -and $phase -eq 'test du second profil Windows') { Write-Output "::error::Code cible : $($second.ExitCode)" }
   if ($null -ne $resume -and $resume.HasExited -and $phase -eq 'reprise après échec fictif des réglages') { Write-Output "::error::Code reprise : $($resume.ExitCode)" }
   if ($null -ne $targetCheck -and $targetCheck.HasExited -and $phase -eq 'relecture après redémarrage du second profil') { Write-Output "::error::Code relecture cible : $($targetCheck.ExitCode)" }

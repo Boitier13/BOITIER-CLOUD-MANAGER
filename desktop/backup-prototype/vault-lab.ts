@@ -14,6 +14,7 @@ import { ShadowVault, type ShadowStoredAccount } from '../shadow/vault.ts';
 import { TeraBoxVault, type TeraBoxStoredAccount } from '../terabox/vault.ts';
 import { createRecoveryKey, openTestSnapshot, sealTestSnapshot, type TestSnapshot } from './memory.ts';
 import { fictionalLocalState } from './settings-lab.ts';
+import type { FakeVaultObservation } from './windows/fictional-startup-policy.ts';
 
 type FakeData = { google: VaultData; mega: MegaStoredAccount[]; shadow: ShadowStoredAccount[]; terabox: TeraBoxStoredAccount[] };
 type Scenario = 'success' | 'wrong-key' | 'altered' | 'missing-terabox' | 'corrupt-google' | 'destination-occupied';
@@ -243,11 +244,9 @@ export function requireFictionalClosedStorage(raw: string | null): string {
   return raw;
 }
 
-/** Reconstitue uniquement les fixtures depuis une copie fermée créée par la CI. */
-export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null, kind: 'complete' | 'partial' | 'truncated' = 'complete'): Promise<void> {
+type FictionalCopyKind = 'complete' | 'partial' | 'truncated';
+async function fictionalClosedCopyDirectory(root: string, kind: FictionalCopyKind): Promise<string> {
   if (kind !== 'complete' && kind !== 'partial' && kind !== 'truncated') throw new Error('Scénario fictif invalide.');
-  if (!/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Identité fictive invalide.');
-  const root = await crossProfileRoot(directory);
   const privateDir = join(root, 'copie-protegee-fictive');
   const privateInfo = await lstat(privateDir);
   const privateActual = await realpath(privateDir);
@@ -256,6 +255,33 @@ export async function archiveFictionalClosedCopy(directory: string, system: Loca
   const info = await lstat(copy);
   const actual = await realpath(copy);
   if (!info.isDirectory() || info.isSymbolicLink() || dirname(actual).toLowerCase() !== privateActual.toLowerCase()) throw new Error('Copie fictive interdite.');
+  return actual;
+}
+
+/** Observe uniquement une copie de fixtures : aucune absence n'est déclarée vide. */
+export async function observeFictionalClosedVaults(directory: string, system: LocalProtector, kind: FictionalCopyKind = 'complete'): Promise<FakeVaultObservation> {
+  if (kind !== 'complete' && kind !== 'partial' && kind !== 'truncated') throw new Error('Scénario fictif invalide.');
+  const root = await crossProfileRoot(directory);
+  try {
+    const copy = await fictionalClosedCopyDirectory(root, kind);
+    const before = await inventory(copy);
+    const data = await readExactFictionalVaultFiles(copy, system);
+    if (!equal(before, await inventory(copy))) return { status: 'unknown' };
+    return { status: 'invented', entries: [
+      ...data.google.accounts.map(account => ({ provider: 'gdrive' as const, id: account.id, email: account.email })),
+      ...data.mega.map(account => ({ provider: 'mega' as const, id: account.id, email: account.email })),
+      ...data.shadow.map(account => ({ provider: 'shadow' as const, id: account.id, email: '' })),
+      ...data.terabox.map(account => ({ provider: 'terabox' as const, id: account.id, email: '' })),
+    ] };
+  } catch { return { status: 'unknown' }; }
+}
+
+/** Reconstitue uniquement les fixtures depuis une copie fermée créée par la CI. */
+export async function archiveFictionalClosedCopy(directory: string, system: LocalProtector, identity: string, raw: string | null, kind: FictionalCopyKind = 'complete'): Promise<void> {
+  if (kind !== 'complete' && kind !== 'partial' && kind !== 'truncated') throw new Error('Scénario fictif invalide.');
+  if (!/^S-1-(?:[0-9]+-)*[0-9]+$/.test(identity)) throw new Error('Identité fictive invalide.');
+  const root = await crossProfileRoot(directory);
+  const copy = await fictionalClosedCopyDirectory(root, kind);
   const checkedRaw = requireFictionalClosedStorage(raw);
   const before = await inventory(copy);
   const data = await readExactFictionalVaultFiles(copy, system);

@@ -3,8 +3,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runFictionalCrossProfileLab, archiveFictionalClosedCopy, requireFictionalClosedStorage, verifyFictionalCombinedDemo, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
+import { runFictionalCrossProfileLab, archiveFictionalClosedCopy, observeFictionalClosedVaults, requireFictionalClosedStorage, verifyFictionalCombinedDemo, fictionalCombinedSourceState, prepareFictionalGoogleStartup, verifyFictionalCrossProfileTarget, resumeFictionalCrossProfileLab } from '../backup-prototype/vault-lab.ts';
 import { createRecoveryKey, openTestSnapshot } from '../backup-prototype/memory.ts';
+import { decideFictionalStartup } from '../backup-prototype/windows/fictional-startup-policy.ts';
 
 function system() {
   const key = randomBytes(32);
@@ -43,6 +44,7 @@ try {
   await mkdir(partial);
   const single = await readFile(join(root, 'coffres-source-fictifs', 'google-accounts.enc'));
   await writeFile(join(partial, 'google-accounts.enc'), single, { flag: 'wx' });
+  assert.deepEqual(await observeFictionalClosedVaults(root, a, 'partial'), { status: 'unknown' });
   await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, fictionalCombinedSourceState(), 'partial'), { code: 'ENOENT' });
   assert.deepEqual(await readdir(partial), ['google-accounts.enc']);
   assert.deepEqual(await readFile(join(partial, 'google-accounts.enc')), single);
@@ -51,10 +53,20 @@ try {
   await cp(join(root, 'coffres-source-fictifs'), truncated, { recursive: true, errorOnExist: true, force: false });
   const half = single.subarray(0, Math.floor(single.length / 2));
   await writeFile(join(truncated, 'google-accounts.enc'), half);
+  assert.deepEqual(await observeFictionalClosedVaults(root, a, 'truncated'), { status: 'unknown' });
   await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, fictionalCombinedSourceState(), 'truncated'), /Coffre fictif indéchiffrable/);
   assert.deepEqual(await readFile(join(truncated, 'google-accounts.enc')), half);
   await assert.rejects(stat(join(root, 'archive-apres-fermeture.bin')), { code: 'ENOENT' });
   await cp(join(root, 'coffres-source-fictifs'), join(root, 'copie-protegee-fictive', 'coffres-copie-fictifs'), { recursive: true, errorOnExist: true, force: false });
+  const observed = await observeFictionalClosedVaults(root, a);
+  assert.equal(observed.status, 'invented');
+  assert.equal(observed.entries.length, 27);
+  assert.deepEqual(await observeFictionalClosedVaults(root, b), { status: 'unknown' });
+  assert.equal(decideFictionalStartup(fictionalCombinedSourceState(), observed, false), 'block');
+  assert.equal(decideFictionalStartup(prepareFictionalGoogleStartup(), observed, false), 'start-existing');
+  assert.equal(decideFictionalStartup(prepareFictionalGoogleStartup(), await observeFictionalClosedVaults(root, a, 'partial'), false), 'block');
+  assert.equal(decideFictionalStartup(prepareFictionalGoogleStartup(), await observeFictionalClosedVaults(root, a, 'truncated'), false), 'block');
+  await assert.rejects(observeFictionalClosedVaults(root, a, 'externe'), /Scénario fictif invalide/);
   for (const raw of [null, '{stockage-fictif-invalide', '{}']) {
     assert.throws(() => requireFictionalClosedStorage(raw), /Stockage source fictif invalide/);
     await assert.rejects(archiveFictionalClosedCopy(root, a, sidA, raw), /Stockage source fictif invalide/);

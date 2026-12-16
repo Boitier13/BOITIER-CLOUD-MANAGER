@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { archiveFictionalClosedCopy, requireFictionalClosedStorage } from '../vault-lab.ts';
+import { archiveFictionalClosedCopy, observeFictionalClosedVaults, prepareFictionalGoogleStartup, requireFictionalClosedStorage } from '../vault-lab.ts';
+import { decideFictionalStartup, type FakeVaultObservation } from './fictional-startup-policy.ts';
 import { FICTIONAL_STORAGE_KEY } from '../settings-lab.ts';
 import { localFileKey } from './url-policy.ts';
 
@@ -15,7 +16,7 @@ try {
   const privateDir = join(root, 'copie-protegee-fictive'), privateInfo = lstatSync(privateDir);
   if (!privateInfo.isDirectory() || privateInfo.isSymbolicLink() || dirname(realpathSync(privateDir)).toLowerCase() !== root.toLowerCase()) throw new Error('Dossier fictif interdit.');
   const mode = process.argv[3] || 'normal';
-  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel', 'copie-tronquee', 'refus-tronque', 'alterer-stockage', 'refus-stockage', 'refus-stockage-relecture'].includes(mode)) throw new Error('Scenario fictif interdit.');
+  if (!['normal', 'interruption-fictive', 'copie-partielle', 'refus-partiel', 'copie-tronquee', 'refus-tronque', 'alterer-stockage', 'refus-stockage', 'refus-stockage-relecture', 'observation-coffres'].includes(mode)) throw new Error('Scenario fictif interdit.');
   const alteredStorage = mode === 'alterer-stockage' || mode === 'refus-stockage' || mode === 'refus-stockage-relecture';
   const profile = join(privateDir, alteredStorage ? 'electron-stockage-altere-fictif' : 'electron-copie-fictif'), info = lstatSync(profile);
   if (!info.isDirectory() || info.isSymbolicLink() || dirname(realpathSync(profile)).toLowerCase() !== realpathSync(privateDir).toLowerCase()) throw new Error('Profil fictif interdit.');
@@ -29,6 +30,8 @@ try {
   app.on('window-all-closed', () => {});
   void app.whenReady().then(async () => {
     let window: BrowserWindow | undefined;
+    let failureCode = 1;
+    const observationWindows: BrowserWindow[] = [];
     try {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('Protection Windows indisponible.');
       const allowed = localFileKey(pathToFileURL(page).href, true);
@@ -100,6 +103,61 @@ try {
         return;
       }
       const system = { protect: (plain: string) => safeStorage.encryptString(plain), unprotect: (cipher: Buffer) => { try { return safeStorage.decryptString(cipher); } catch { return null; } } };
+      if (mode === 'observation-coffres') {
+        failureCode = 10;
+        const complete = await observeFictionalClosedVaults(root, system, 'complete');
+        const partial = await observeFictionalClosedVaults(root, system, 'partial');
+        const truncated = await observeFictionalClosedVaults(root, system, 'truncated');
+        if (complete.status !== 'invented' || complete.entries.length !== 27 || partial.status !== 'unknown' || truncated.status !== 'unknown') throw new Error('Observations fictives incorrectes.');
+        const prepared = prepareFictionalGoogleStartup();
+        if (decideFictionalStartup(raw, complete, false) !== 'block' || decideFictionalStartup(prepared, complete, false) !== 'start-existing' || decideFictionalStartup(prepared, partial, false) !== 'block' || decideFictionalStartup(prepared, truncated, false) !== 'block') throw new Error('Décision fictive incorrecte.');
+        const bundle = readFileSync(join(root, 'garde-store-fictive.js'), 'utf8');
+        if (bundle.length < 1000 || bundle.length > 5 * 1024 * 1024) throw new Error('Bundle fictif invalide.');
+        type Case = { label: string; value: string; facts: FakeVaultObservation; expected: 'montage' | 'refuse' };
+        const cases: Case[] = [
+          { label: 'historique', value: raw!, facts: complete, expected: 'refuse' },
+          { label: 'incomplet', value: prepared, facts: partial, expected: 'refuse' },
+          { label: 'tronque', value: prepared, facts: truncated, expected: 'refuse' },
+          { label: 'prepare', value: prepared, facts: complete, expected: 'montage' },
+        ];
+        failureCode = 11;
+        for (const example of cases) {
+          const ses = session.fromPartition(`persist:observation-coffres-fictifs-${example.label}`);
+          ses.webRequest.onBeforeRequest((details, done) => done({ cancel: localFileKey(details.url, true) !== allowed }));
+          ses.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+          const create = async () => {
+            const w = new BrowserWindow({ show: false, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+            observationWindows.push(w);
+            w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+            w.webContents.on('will-navigate', event => event.preventDefault());
+            await w.loadFile(page);
+            return w;
+          };
+          const target = await create();
+          await target.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}, ${JSON.stringify(example.value)}); window.__etatAttenduFictif = ${JSON.stringify(raw)}; window.__modeTestFictif = 'schema-garde'; window.__coffresFictifs = ${JSON.stringify(example.facts)}; window.__nouvelleInstallationConfirmee = false;`);
+          await target.webContents.executeJavaScript(bundle);
+          const result = await target.webContents.executeJavaScript(`new Promise(resolve => setTimeout(() => resolve({ status: window.__statutFictif, state: window.__etatObserveFictif || null, raw: localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}) }), 1500))`) as { status: string; state: { accounts: Array<{ id: string }>; favorites: unknown[] } | null; raw: string | null };
+          if (result.status !== example.expected) throw new Error('Précontrôle fictif incorrect.');
+          if (example.expected === 'refuse') {
+            if (result.state !== null || result.raw !== example.value) throw new Error('Refus fictif modifié.');
+          } else {
+            const expected = JSON.parse(prepared) as { accounts: Array<{ id: string }>; favorites: unknown[] };
+            if (!result.state || result.state.accounts.length !== 27 || result.state.favorites.length !== 4 || JSON.stringify(result.state.accounts.map(a => a.id)) !== JSON.stringify(expected.accounts.map(a => a.id)) || JSON.stringify(result.state.favorites) !== JSON.stringify(expected.favorites)) throw new Error('Associations fictives modifiées.');
+          }
+          await ses.flushStorageData(); target.destroy();
+          const reopened = await create();
+          const persisted = await reopened.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)})`) as string | null;
+          if (example.expected === 'refuse' && persisted !== example.value) throw new Error('Refus fictif non persistant.');
+          if (example.expected === 'montage' && persisted !== result.raw) throw new Error('Relecture fictive incohérente.');
+          reopened.destroy();
+        }
+        failureCode = 12;
+        if (await readStorage() !== raw) throw new Error('Stockage copié fictif modifié.');
+        window.destroy();
+        writeFileSync(join(root, 'verification-observation-coffres.ok'), 'OK-FICTIF', { flag: 'wx' });
+        app.quit();
+        return;
+      }
       if (mode === 'refus-tronque') {
         let refused = false;
         try { await archiveFictionalClosedCopy(root, system, identity, raw, 'truncated'); }
@@ -125,8 +183,9 @@ try {
       writeFileSync(join(root, 'verification-copie-fermee.ok'), 'OK-FICTIF', { flag: 'wx' });
       app.quit();
     } catch {
+      for (const w of observationWindows) if (!w.isDestroyed()) w.destroy();
       if (window && !window.isDestroyed()) window.destroy();
-      app.exit(1);
+      app.exit(failureCode);
     }
   });
 } catch { app.exit(2); }
