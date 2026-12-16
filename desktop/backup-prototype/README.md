@@ -1098,7 +1098,7 @@ favori ou téléchargement, explorateur vide, réglages valides et sérialisatio
 attendue. Le harnais injecte l'observation fictive « coffres vides ».
 
 Dans Chromium isolé sous Windows, l'essai conserve des valeurs inventées pour le
-thème, l'agrandissement, le dossier, la concurrence et les deux confirmations,
+thème, l'agrandissement, le dossier, la concurrence et les options de suppression et de rangement,
 puis les retrouve après fermeture et nouveau montage. Les scénarios testés avec
 coffres inconnus ou contenant des identités, favori orphelin, réglage invalide
 ou réglages absents sont refusés avant montage et les valeurs persistent sans
