@@ -1038,3 +1038,27 @@ pas produites par une panne ou une coupure électrique. La garde n'est intégré
 ni au portable de démonstration ni à BOITIER installé ; la synchronisation et
 la validité des sessions auprès des fournisseurs restent non vérifiées.
 [CI Windows 49680774959](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49680774959).
+
+## Cycle de premier démarrage fictif et limite de relancement
+
+Dans une partition Chromium isolée et vide, le test suppose à nouveau des
+coffres fictifs vides : cette observation reste **injectée**, et non prouvée par
+le lecteur. Avant confirmation fictive, le Store n'est pas monté et aucun
+réglage n'est créé, y compris après réouverture. Après confirmation, le vrai
+Store est monté et écrit ses réglages initiaux vides. Lors du lancement suivant,
+la garde expérimentale refuse cependant ces réglages initiaux, même avec la
+confirmation : elle n'accepte pas encore les états existants sans comptes. Le
+refus préserve ces réglages après une nouvelle réouverture. C'est une **limite
+fonctionnelle constatée**, pas une solution de premier démarrage complète.
+
+Autre scénario Windows : en l'absence des réglages fictifs, la confirmation ne
+permet pas de démarrer si la copie fictive contient 27 identités, ou si elle est
+partielle ou tronquée et donc d'état inconnu. Le Store n'est pas monté et la
+valeur reste absente après réouverture. Les essais locaux couvrent aussi une
+identité de déchiffrement incorrecte. Il faudra étudier séparément comment
+reconnaître sans risque un état vide existant et comment établir une absence
+fiable ; la confirmation seule ne prouve pas l'absence de données.
+
+Ces essais ne détectent ni ne modifient une installation réelle. Aucun
+fournisseur n'est contacté et la garde n'est pas intégrée à BOITIER ou au
+portable fictif. [CI Windows 49682529862](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49682529862).
