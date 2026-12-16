@@ -15,6 +15,17 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4000;
 const path = (v: unknown): boolean => Array.isArray(v) && v.length <= 100 && v.every(x => text(x));
 
+// Seule la sérialisation exacte actuellement produite par le Store sur le
+// premier démarrage est acceptée avec l'absence fictive injectée. Le chargeur
+// réel réinitialise tous les réglages lorsqu'il n'y a aucun compte : accepter
+// des variantes (même valides) pourrait donc les écraser. Une évolution de ce
+// format doit bloquer par défaut jusqu'à nouvel examen.
+const emptyInitialFixture = JSON.stringify({
+  version: 1, accounts: [], favorites: [], downloads: [],
+  settings: { theme: 'dark', textScale: 1.1, downloadFolder: '', concurrent: 3, confirmDelete: true, organizeDownloads: true },
+  explorer: { accountId: '', path: [] },
+});
+
 export function decideFictionalStartup(raw: string | null, observation: FakeVaultObservation, confirmNew: boolean): FakeDecision {
   // Cette preuve d'absence n'existe que dans le harnais ; une observation
   // inconnue ou non reconnue est toujours bloquante.
@@ -23,6 +34,7 @@ export function decideFictionalStartup(raw: string | null, observation: FakeVaul
     if (observation.status !== 'empty') return 'block';
     return confirmNew === true ? 'start-new' : 'ask-new';
   }
+  if (observation.status === 'empty') return raw === emptyInitialFixture ? 'start-existing' : 'block';
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2 * 1024 * 1024 || observation.status !== 'invented' || !Array.isArray(observation.entries)) return 'block';
   let obj: unknown;
   try { obj = JSON.parse(raw); } catch { return 'block'; }

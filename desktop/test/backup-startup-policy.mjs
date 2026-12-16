@@ -15,6 +15,36 @@ assert.equal(decide(null, { status: 'empty' }, true), 'start-new');
 assert.equal(decide(null), 'block');
 assert.equal(decide(null, { status: 'unknown' }, true), 'block');
 assert.equal(decide(prepared, { status: 'empty' }, true), 'block');
+// Unique état vide admis : celui qui est actuellement écrit au premier
+// lancement. Toute variation, même un réglage légitime, reste bloquée car le
+// vrai Store réinitialise les réglages lorsqu'il ne trouve aucun compte.
+const firstState = { version: 1, accounts: [], favorites: [], downloads: [], settings: { theme: 'dark', textScale: 1.1, downloadFolder: '', concurrent: 3, confirmDelete: true, organizeDownloads: true }, explorer: { accountId: '', path: [] } };
+assert.equal(decide(firstState, { status: 'empty' }), 'start-existing');
+assert.equal(decide(firstState, { status: 'empty' }, true), 'start-existing');
+assert.equal(decide(firstState, { status: 'unknown' }, true), 'block');
+assert.equal(decide(firstState, observation, true), 'block');
+assert.equal(decide(firstState, { status: 'invented', entries: [] }, true), 'block');
+for (const change of [
+  s => { s.settings.theme = 'light'; },
+  s => { s.settings.textScale = 1.2; },
+  s => { s.settings.downloadFolder = 'C:\\fictif'; },
+  s => { s.favorites.push({ accountId: 'fictif', path: ['fictif'] }); },
+  s => { s.downloads.push({ accountId: 'fictif' }); },
+  s => { s.explorer.accountId = 'fictif'; },
+  s => { s.explorer.path.push('fictif'); },
+  s => { s.accounts.push({ id: 'fictif' }); },
+  s => { s.version = 2; },
+  s => { s.settings.inconnu = 'fictif'; },
+  s => { delete s.settings.confirmDelete; },
+]) {
+  const altered = structuredClone(firstState); change(altered);
+  const before = JSON.stringify(altered);
+  assert.equal(decide(altered, { status: 'empty' }, true), 'block');
+  assert.equal(JSON.stringify(altered), before);
+}
+assert.equal(decide(JSON.stringify(firstState, null, 2), { status: 'empty' }), 'block');
+assert.equal(decide('{"version":2,' + JSON.stringify(firstState).slice(1), { status: 'empty' }), 'block');
+
 assert.equal(decide('{invalide'), 'block');
 assert.equal(decide('{}'), 'block');
 assert.equal(decide('', observation, true), 'block');

@@ -132,9 +132,8 @@ try {
       if (variantResult.status !== 'montage' || !variantResult.state || variantResult.state.accounts.length !== 27 || variantResult.state.favorites.length !== 4 || variantResult.state.accounts[0].name !== 'Nom fictif modifié' || variantResult.state.settings.theme !== 'dark') throw new Error('Variante fictive rejetée.');
       phase = 17;
       // Même partition : avant confirmation rien n'est créé ; après accord
-      // fictif le vrai Store écrit son état vide. La garde actuelle ne sait pas
-      // encore reconnaître cet état lors du lancement suivant : le constater,
-      // sans élargir silencieusement les règles de validation.
+      // fictif le vrai Store écrit son état vide. La garde ne reconnaît que
+      // cette sérialisation exacte, uniquement avec l'absence injectée.
       const pendingNew = await make('schema-cycle-nouveau');
       await launch(pendingNew.w, 'schema-garde', { status: 'empty' });
       const awaiting = await inspect(pendingNew.w, 1500);
@@ -148,12 +147,40 @@ try {
       await newProfile.ses.flushStorageData(); newProfile.w.destroy();
       const nextProfile = await make('schema-cycle-nouveau');
       if (await get(nextProfile.w) !== fresh.raw) throw new Error('État initial fictif non persisté.');
-      await launch(nextProfile.w, 'schema-garde', { status: 'empty' }, true);
+      await launch(nextProfile.w, 'schema-garde', { status: 'empty' });
       const next = await inspect(nextProfile.w, 1500);
-      if (next.status !== 'refuse' || next.state !== null || next.raw !== fresh.raw) throw new Error('Limite de relancement fictif non reproduite.');
+      if (next.status !== 'montage' || !next.state || next.state.accounts.length !== 0 || next.state.favorites.length !== 0 || next.raw !== fresh.raw) throw new Error('Relancement fictif incorrect.');
       await nextProfile.ses.flushStorageData(); nextProfile.w.destroy();
       const verifyNext = await make('schema-cycle-nouveau');
-      if (await get(verifyNext.w) !== fresh.raw) throw new Error('État initial fictif modifié après refus.');
+      if (await get(verifyNext.w) !== fresh.raw) throw new Error('État initial fictif modifié au relancement.');
+
+      // Sans compte, le chargeur réel ignore aussi les réglages persistés. Une
+      // variante légitime ne doit donc pas être acceptée sous cette garde.
+      phase = 18;
+      const modifiedInitial = JSON.parse(fresh.raw) as { settings: { theme: string; textScale: number }; favorites: unknown[] };
+      modifiedInitial.settings.theme = 'light'; modifiedInitial.settings.textScale = 1.2;
+      const modifiedRaw = JSON.stringify(modifiedInitial);
+      const withoutGuard = await make('schema-vide-reglages-sans-garde');
+      await set(withoutGuard.w, modifiedRaw); await launch(withoutGuard.w, 'sans-garde');
+      const reset = await inspect(withoutGuard.w, 1500);
+      if (reset.status !== 'montage' || !reset.state || reset.state.settings.theme !== 'dark' || reset.state.settings.textScale !== 1.1 || reset.raw !== fresh.raw) throw new Error('Réinitialisation fictive des réglages non reproduite.');
+      const orphan = JSON.parse(fresh.raw) as { favorites: unknown[] };
+      orphan.favorites.push({ accountId: 'absent-fictif', path: ['fictif'] });
+      const refusedEmpty = [
+        { label: 'modifie', raw: modifiedRaw, facts: { status: 'empty' } as FakeVaultObservation },
+        { label: 'orphelin', raw: JSON.stringify(orphan), facts: { status: 'empty' } as FakeVaultObservation },
+        { label: 'inconnu', raw: fresh.raw, facts: { status: 'unknown' } as FakeVaultObservation },
+        { label: 'comptes', raw: fresh.raw, facts: invented },
+      ];
+      for (const example of refusedEmpty) {
+        const target = await make(`schema-vide-${example.label}`);
+        await set(target.w, example.raw); await launch(target.w, 'schema-garde', example.facts, true);
+        const result = await inspect(target.w, 1500);
+        if (result.status !== 'refuse' || result.state !== null || result.raw !== example.raw) throw new Error('État vide fictif incohérent accepté.');
+        await target.ses.flushStorageData(); target.w.destroy();
+        const reopened = await make(`schema-vide-${example.label}`);
+        if (await get(reopened.w) !== example.raw) throw new Error('État vide fictif refusé modifié.');
+      }
       phase = 14;
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       writeFileSync(join(root, 'verification-store.ok'), 'OK-FICTIF', { flag: 'wx' });
