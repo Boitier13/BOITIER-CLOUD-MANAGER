@@ -324,6 +324,8 @@ assert.ok((await stat(new URL('dist/closed-copy-test.cjs', root))).isFile());
 assert.ok(config.build.files.includes('!dist/settings-test.cjs'));
 assert.ok(config.build.files.includes('!dist/guarded-store-test.cjs'));
 assert.ok(config.build.files.includes('!dist/guarded-store-renderer.js'));
+assert.ok(config.build.files.includes('!dist/empty-settings-renderer.js'));
+assert.ok((await stat(new URL('dist/empty-settings-renderer.js', root))).isFile());
 assert.ok((await stat(new URL('dist/guarded-store-test.cjs', root))).isFile());
 assert.ok((await stat(new URL('dist/guarded-store-renderer.js', root))).isFile());
 assert.ok(config.build.files.includes('!dist/instance-test.cjs'));

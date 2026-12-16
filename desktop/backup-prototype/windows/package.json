@@ -16,6 +16,7 @@
       "!dist/settings-test.cjs",
       "!dist/guarded-store-test.cjs",
       "!dist/guarded-store-renderer.js",
+      "!dist/empty-settings-renderer.js",
       "!dist/instance-test.cjs",
       "!dist/boot-lock-test.cjs",
       "!dist/dpapi-cross-test.cjs",

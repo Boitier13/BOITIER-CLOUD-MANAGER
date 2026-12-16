@@ -24,6 +24,7 @@ try {
   console.log('✔ Chromium fictif : le vrai Store réécrit l’état invalide sans contrôle ; garde de fixture bloque sans écriture');
   console.log('✔ Fixture connue chargée : 27 comptes et 4 favoris ; contrôle non utilisable pour des données réelles');
   console.log('✔ Premier lancement fictif confirmé et état initial exact relancé ; variantes susceptibles de perdre leurs réglages refusées');
+  console.log('✔ Store modifié en mémoire et gardé : réglages fictifs sans compte conservés après relancement, anomalies refusées');
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) child.kill();
   await rm(root, { recursive: true, force: true });

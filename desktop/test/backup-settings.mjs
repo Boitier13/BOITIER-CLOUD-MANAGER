@@ -63,6 +63,23 @@ const empty = load();
 assert.equal(empty.accounts.length, 0);
 assert.equal(empty.settings.theme, 'dark');
 assert.equal(empty.favorites.length, 0);
+
+// Étude limitée, sans modifier src/store.tsx : même transformation que le
+// bundle CI fictif. La garde séparée est indispensable avant le montage ; ce
+// seul changement du chargeur n'est pas une protection des données réelles.
+const emptyBranch = 'if (!accounts.length) return initial;';
+assert.equal(source.split(emptyBranch).length, 2);
+const patchedSource = source.replace(emptyBranch, 'if (!accounts.length) return { ...initial, settings: { ...initial.settings, ...parsed.settings } };');
+const patchedBuilt = await build({ stdin: { contents: patchedSource + '\nexport { loadState as __fictionalTestLoadState };\n', resolveDir: resolve('src'), sourcefile: 'store.tsx', loader: 'tsx' }, bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', packages: 'external', write: false, logLevel: 'silent' });
+const patchedModule = { exports: {} };
+new Function('module', 'exports', 'require', 'localStorage', patchedBuilt.outputFiles[0].text)(patchedModule, patchedModule.exports, createRequire(import.meta.url), localStorage);
+const patchedLoad = patchedModule.exports.__fictionalTestLoadState;
+const emptyCustomized = { version: 1, accounts: [], favorites: [], downloads: [], settings: { theme: 'light', textScale: 1.2, downloadFolder: 'C:\\Dossier-fictif', concurrent: 5, confirmDelete: false, organizeDownloads: false }, explorer: { accountId: '', path: [] } };
+stored = JSON.stringify(emptyCustomized);
+assert.deepEqual(patchedLoad().settings, emptyCustomized.settings);
+assert.equal(load().settings.theme, 'dark');
+stored = restored.raw;
+assert.deepEqual(patchedLoad(), load()); // les 27 comptes empruntent l'autre branche
 // Coffres et état sont réunis dans la même archive fictive, puis relus par le
 // chargeur actuel. L'identifiant de l'interface et celui du coffre sont distincts.
 const combined = await runFictionalCombinedLab();

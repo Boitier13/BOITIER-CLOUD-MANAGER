@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url));
@@ -48,6 +48,22 @@ const bootIsolation = {
 await build({ entryPoints: [join(root, 'boot-lock-test.ts')], outfile: join(out, 'boot-lock-test.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['electron'], define: { 'process.env.BOITIER_TERABOX_TEST_BUILD': '"0"' }, plugins: [bootIsolation] });
 await build({ entryPoints: [join(root, 'guarded-store-test.ts')], outfile: join(out, 'guarded-store-test.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['electron'] });
 await build({ entryPoints: [join(root, 'guarded-store-renderer.jsx')], outfile: join(out, 'guarded-store-renderer.js'), bundle: true, platform: 'browser', format: 'iife', target: 'chrome120', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+// Prototype CI uniquement : modifier EN MÉMOIRE une branche du chargeur. Le
+// vrai fichier store.tsx et les fonctions de cloud restent intacts. Refuser de
+// construire si la ligne attendue évolue ou apparaît plusieurs fois.
+const fictionalEmptyStore = {
+  name: 'fictional-empty-store',
+  setup(b) {
+    b.onLoad({ filter: /[/\\]src[/\\]store\.tsx$/ }, async args => {
+      const source = await readFile(args.path, 'utf8');
+      const original = 'if (!accounts.length) return initial;';
+      if (source.split(original).length !== 2) throw new Error('Chargeur fictif modifié : réexamen nécessaire.');
+      return { contents: source.replace(original, 'if (!accounts.length) return { ...initial, settings: { ...initial.settings, ...parsed.settings } };'), loader: 'tsx', resolveDir: dirname(args.path) };
+    });
+  },
+};
+await build({ entryPoints: [join(root, 'empty-settings-renderer.jsx')], outfile: join(out, 'empty-settings-renderer.js'), bundle: true, platform: 'browser', format: 'iife', target: 'chrome120', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, plugins: [fictionalEmptyStore] });
+
 await build({ entryPoints: [join(root, 'settings-test.ts')], outfile: join(out, 'settings-test.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['electron'] });
 await build({ entryPoints: [join(root, 'dpapi-test.ts')], outfile: join(out, 'dpapi-test.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['electron'] });
 await build({ entryPoints: [join(root, 'closed-copy-test.ts')], outfile: join(out, 'closed-copy-test.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node20', external: ['electron'] });

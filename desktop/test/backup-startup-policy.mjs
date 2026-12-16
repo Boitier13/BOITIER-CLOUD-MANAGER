@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { decideFictionalStartup } from '../backup-prototype/windows/fictional-startup-policy.ts';
+import { allowFictionalEmptySettings } from '../backup-prototype/windows/empty-settings-lab.ts';
 import { prepareFictionalGoogleStartup } from '../backup-prototype/vault-lab.ts';
 
 const prepared = JSON.parse(prepareFictionalGoogleStartup());
@@ -44,6 +45,36 @@ for (const change of [
 }
 assert.equal(decide(JSON.stringify(firstState, null, 2), { status: 'empty' }), 'block');
 assert.equal(decide('{"version":2,' + JSON.stringify(firstState).slice(1), { status: 'empty' }), 'block');
+
+// Garde distincte du Store original : uniquement pour le Store transformé en
+// mémoire, jamais utilisée pour autoriser le vrai Store non modifié.
+const customized = structuredClone(firstState);
+Object.assign(customized.settings, { theme: 'light', textScale: 1.2, downloadFolder: 'C:\\Dossier-fictif', concurrent: 5, confirmDelete: false, organizeDownloads: false });
+assert.equal(allowFictionalEmptySettings(JSON.stringify(firstState), { status: 'empty' }), true);
+assert.equal(allowFictionalEmptySettings(JSON.stringify(customized), { status: 'empty' }), true);
+for (const facts of [{ status: 'unknown' }, observation, { status: 'invented', entries: [] }, null]) assert.equal(allowFictionalEmptySettings(JSON.stringify(customized), facts), false);
+for (const mutate of [
+  s => { s.accounts.push({ id: 'fictif' }); },
+  s => { s.favorites.push({ accountId: 'fictif', path: [] }); },
+  s => { s.downloads.push({ accountId: 'fictif' }); },
+  s => { s.explorer.accountId = 'fictif'; },
+  s => { s.explorer.path = ['fictif']; },
+  s => { s.settings.theme = 'inconnu'; },
+  s => { s.settings.textScale = 4; },
+  s => { s.settings.concurrent = 0; },
+  s => { s.settings.downloadFolder = 'fictif\0'; },
+  s => { s.settings.extra = 'fictif'; },
+  s => { delete s.settings.confirmDelete; },
+  s => { s.extra = 'fictif'; },
+  s => { s.version = 2; },
+]) {
+  const changed = structuredClone(customized); mutate(changed);
+  const before = JSON.stringify(changed);
+  assert.equal(allowFictionalEmptySettings(before, { status: 'empty' }), false);
+  assert.equal(JSON.stringify(changed), before);
+}
+for (const raw of [null, '', '{}', '{invalide', JSON.stringify(customized, null, 2), '{"version":2,' + JSON.stringify(customized).slice(1)]) assert.equal(allowFictionalEmptySettings(raw, { status: 'empty' }), false);
+
 
 assert.equal(decide('{invalide'), 'block');
 assert.equal(decide('{}'), 'block');

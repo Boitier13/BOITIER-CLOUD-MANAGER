@@ -181,6 +181,54 @@ try {
         const reopened = await make(`schema-vide-${example.label}`);
         if (await get(reopened.w) !== example.raw) throw new Error('État vide fictif refusé modifié.');
       }
+      // Expérience indépendante : compilation d'un Store modifié en mémoire,
+      // et non du fichier de production. Sa garde n'admet que les états vides
+      // stricts avec observation de coffres vides injectée par ce harnais.
+      phase = 19;
+      const patchedBundle = readFileSync(join(__dirname, 'empty-settings-renderer.js'), 'utf8');
+      if (patchedBundle.length < 1000 || patchedBundle.length > 5 * 1024 * 1024) throw new Error('Bundle fictif modifié invalide.');
+      const allSettings = JSON.parse(fresh.raw) as { settings: { theme: string; textScale: number; downloadFolder: string; concurrent: number; confirmDelete: boolean; organizeDownloads: boolean } };
+      Object.assign(allSettings.settings, { theme: 'light', textScale: 1.2, downloadFolder: 'C:\\Dossier-fictif', concurrent: 5, confirmDelete: false, organizeDownloads: false });
+      const customizedRaw = JSON.stringify(allSettings);
+      const runPatched = async (w: BrowserWindow, facts: FakeVaultObservation) => {
+        await w.webContents.executeJavaScript(`window.__coffresFictifs = ${JSON.stringify(facts)};`);
+        await w.webContents.executeJavaScript(patchedBundle);
+        return w.webContents.executeJavaScript(`new Promise(resolve => setTimeout(() => resolve({ status: window.__statutVideFictif, state: window.__etatVideFictif || null, raw: localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}) }), 1500))`) as Promise<{ status: string; state: { settings: typeof allSettings.settings; accounts: unknown[]; favorites: unknown[] } | null; raw: string | null }>;
+      };
+      const experimental = await make('experimental-vide-personnalise');
+      await set(experimental.w, customizedRaw);
+      const firstPatched = await runPatched(experimental.w, { status: 'empty' });
+      if (firstPatched.status !== 'montage' || !firstPatched.state || firstPatched.state.accounts.length !== 0 || firstPatched.state.favorites.length !== 0 || JSON.stringify(firstPatched.state.settings) !== JSON.stringify(allSettings.settings) || firstPatched.raw !== customizedRaw) throw new Error('Réglages fictifs non conservés.');
+      await experimental.ses.flushStorageData(); experimental.w.destroy();
+      const experimentalAgain = await make('experimental-vide-personnalise');
+      if (await get(experimentalAgain.w) !== customizedRaw) throw new Error('Réglages fictifs non persistés.');
+      const secondPatched = await runPatched(experimentalAgain.w, { status: 'empty' });
+      if (secondPatched.status !== 'montage' || !secondPatched.state || JSON.stringify(secondPatched.state.settings) !== JSON.stringify(allSettings.settings) || secondPatched.raw !== customizedRaw) throw new Error('Relancement des réglages fictifs échoué.');
+      await experimentalAgain.ses.flushStorageData(); experimentalAgain.w.destroy();
+      const experimentalRead = await make('experimental-vide-personnalise');
+      if (await get(experimentalRead.w) !== customizedRaw) throw new Error('Réglages fictifs modifiés après relancement.');
+      const badSettings = JSON.parse(customizedRaw) as { settings: { textScale: number } };
+      badSettings.settings.textScale = 4;
+      const experimentalRefusals = [
+        { label: 'inconnu', raw: customizedRaw, facts: { status: 'unknown' } as FakeVaultObservation },
+        { label: 'comptes', raw: customizedRaw, facts: invented },
+        { label: 'orphelin', raw: JSON.stringify(orphan), facts: { status: 'empty' } as FakeVaultObservation },
+        { label: 'reglages', raw: JSON.stringify(badSettings), facts: { status: 'empty' } as FakeVaultObservation },
+        { label: 'absence', raw: null, facts: { status: 'empty' } as FakeVaultObservation },
+      ];
+      const experimentPending = [];
+      for (const item of experimentalRefusals) {
+        const target = await make(`experimental-${item.label}`);
+        if (item.raw !== null) await set(target.w, item.raw);
+        experimentPending.push({ ...target, item, result: runPatched(target.w, item.facts) });
+      }
+      for (const target of experimentPending) {
+        const result = await target.result;
+        if (result.status !== 'refuse' || result.state !== null || result.raw !== target.item.raw) throw new Error('Refus expérimental fictif incorrect.');
+        await target.ses.flushStorageData(); target.w.destroy();
+        const reopened = await make(`experimental-${target.item.label}`);
+        if (await get(reopened.w) !== target.item.raw) throw new Error('Refus expérimental fictif modifié.');
+      }
       phase = 14;
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       writeFileSync(join(root, 'verification-store.ok'), 'OK-FICTIF', { flag: 'wx' });
