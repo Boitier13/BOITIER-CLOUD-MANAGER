@@ -1087,3 +1087,29 @@ vraies données. Une évolution du Store, une écriture concurrente ou une erreu
 stockage exigeraient d'autres contrôles. Ni le Store de production, ni BOITIER
 installé, ni le portable ne sont modifiés par cette garde expérimentale.
 [CI Windows 49687210978](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49687210978).
+
+## Réglages personnalisés sans compte : essai d'un chargeur modifié
+
+Pour étudier le problème précédent sans changer BOITIER, le build de test crée
+en mémoire un bundle du Store dont seule la branche de chargement sans compte
+est modifiée pour conserver les réglages enregistrés. Une garde **distincte**
+contrôle avant montage une forme v1 très limitée : aucune entrée de compte,
+favori ou téléchargement, explorateur vide, réglages valides et sérialisation
+attendue. Le harnais injecte l'observation fictive « coffres vides ».
+
+Dans Chromium isolé sous Windows, l'essai conserve des valeurs inventées pour le
+thème, l'agrandissement, le dossier, la concurrence et les deux confirmations,
+puis les retrouve après fermeture et nouveau montage. Les scénarios testés avec
+coffres inconnus ou contenant des identités, favori orphelin, réglage invalide
+ou réglages absents sont refusés avant montage et les valeurs persistent sans
+changement. Un test local compare aussi les deux chargeurs sur la fixture de
+27 comptes : ils produisent le même état pour cette fixture. Ce n'est pas un
+test complet de toutes les synchronisations ou données historiques.
+
+Il s'agit d'une **piste expérimentale**, pas d'une correction livrée : le
+fichier `src/store.tsx` n'est pas modifié et le bundle transformé est exclu du
+portable. La garde peut refuser des états légitimes, l'absence de coffres n'est
+pas réellement établie et rien ne protège contre une modification entre le
+contrôle et le chargement. Sans la garde spécifique, la transformation seule ne
+constitue pas une protection. Aucun compte réel ni réseau fournisseur n'a été
+utilisé. [CI Windows 49689225671](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49689225671).
