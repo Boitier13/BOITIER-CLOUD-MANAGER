@@ -980,3 +980,35 @@ spécifiques sans écraser les données en cas d'incertitude. Les premières CI 
 ce test échouaient dans la validation du chemin temporaire ; l'utilisation du
 même montage que les essais existants a permis la réussite complète.
 [CI Windows 49677452632](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49677452632).
+
+## Précontrôle fictif : premier démarrage ou état existant
+
+L'expérience CI comporte maintenant un second précontrôle plus souple que la
+comparaison à une chaîne exacte. Ses observations de coffres sont **entièrement
+inventées et injectées par le test** : aucun fichier, processus ou compte réel
+n'est sondé. Il distingue notamment :
+
+- réglages absents et coffres fictifs déclarés vides : demande de confirmation,
+  puis possibilité de premier démarrage seulement si la confirmation est
+  simulée ;
+- réglages absents alors que des comptes fictifs existent, ou état des coffres
+  inconnu : blocage sans montage du vrai Store ;
+- état fictif existant : contrôles expérimentaux de forme, d'identifiants et de
+  références avant montage ; une variante de nom, thème et taille de texte est
+  acceptée, sans exiger que la valeur soit identique à la fixture initiale.
+
+Dans Chromium Windows isolé, le vrai Store est monté sur cette variante et
+conserve les 27 comptes et quatre favoris vérifiés. Les cas fictifs refusés
+incluent JSON illisible, favori orphelin et identifiant dont le normaliseur
+changerait la forme. Leurs valeurs restent inchangées après attente et
+réouverture. Les tests locaux couvrent d'autres anomalies, comme des comptes ou
+liens dupliqués, des champs incohérents et des identités Google ambiguës.
+
+**Ce n'est pas une validation des données réelles** : le harnais suppose les
+observations de coffres et la confirmation, sans démontrer comment les obtenir
+sûrement. Les formats historiques légitimes ne sont pas tous connus ; des
+situations valables peuvent être bloquées et d'autres anomalies peuvent échapper
+à ces règles. Le vrai Store et l'application installée ne sont pas modifiés et
+la garde reste exclue du portable. La synchronisation fournisseur réelle, les
+écritures concurrentes et l'état des sessions après réinstallation ne sont pas
+validés. [CI Windows 49678983870](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49678983870).
