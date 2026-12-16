@@ -131,10 +131,29 @@ try {
       const variantResult = await inspect(validVariant.w, 1500);
       if (variantResult.status !== 'montage' || !variantResult.state || variantResult.state.accounts.length !== 27 || variantResult.state.favorites.length !== 4 || variantResult.state.accounts[0].name !== 'Nom fictif modifié' || variantResult.state.settings.theme !== 'dark') throw new Error('Variante fictive rejetée.');
       phase = 17;
-      const newProfile = await make('schema-nouveau-confirme');
+      // Même partition : avant confirmation rien n'est créé ; après accord
+      // fictif le vrai Store écrit son état vide. La garde actuelle ne sait pas
+      // encore reconnaître cet état lors du lancement suivant : le constater,
+      // sans élargir silencieusement les règles de validation.
+      const pendingNew = await make('schema-cycle-nouveau');
+      await launch(pendingNew.w, 'schema-garde', { status: 'empty' });
+      const awaiting = await inspect(pendingNew.w, 1500);
+      if (awaiting.status !== 'confirmation' || awaiting.state !== null || awaiting.raw !== null) throw new Error('Confirmation fictive incorrecte.');
+      await pendingNew.ses.flushStorageData(); pendingNew.w.destroy();
+      const newProfile = await make('schema-cycle-nouveau');
+      if (await get(newProfile.w) !== null) throw new Error('État fictif créé avant confirmation.');
       await launch(newProfile.w, 'schema-garde', { status: 'empty' }, true);
-      const fresh = await inspect(newProfile.w, 1500);
-      if (fresh.status !== 'montage' || !fresh.state || fresh.state.accounts.length !== 0 || fresh.state.favorites.length !== 0) throw new Error('Premier lancement fictif échoué.');
+      const fresh = await inspect(newProfile.w, 1800);
+      if (fresh.status !== 'montage' || !fresh.state || fresh.state.accounts.length !== 0 || fresh.state.favorites.length !== 0 || !fresh.raw) throw new Error('Premier lancement fictif échoué.');
+      await newProfile.ses.flushStorageData(); newProfile.w.destroy();
+      const nextProfile = await make('schema-cycle-nouveau');
+      if (await get(nextProfile.w) !== fresh.raw) throw new Error('État initial fictif non persisté.');
+      await launch(nextProfile.w, 'schema-garde', { status: 'empty' }, true);
+      const next = await inspect(nextProfile.w, 1500);
+      if (next.status !== 'refuse' || next.state !== null || next.raw !== fresh.raw) throw new Error('Limite de relancement fictif non reproduite.');
+      await nextProfile.ses.flushStorageData(); nextProfile.w.destroy();
+      const verifyNext = await make('schema-cycle-nouveau');
+      if (await get(verifyNext.w) !== fresh.raw) throw new Error('État initial fictif modifié après refus.');
       phase = 14;
       windows.forEach(w => { if (!w.isDestroyed()) w.destroy(); });
       writeFileSync(join(root, 'verification-store.ok'), 'OK-FICTIF', { flag: 'wx' });

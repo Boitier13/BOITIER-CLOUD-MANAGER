@@ -110,15 +110,20 @@ try {
         const truncated = await observeFictionalClosedVaults(root, system, 'truncated');
         if (complete.status !== 'invented' || complete.entries.length !== 27 || partial.status !== 'unknown' || truncated.status !== 'unknown') throw new Error('Observations fictives incorrectes.');
         const prepared = prepareFictionalGoogleStartup();
-        if (decideFictionalStartup(raw, complete, false) !== 'block' || decideFictionalStartup(prepared, complete, false) !== 'start-existing' || decideFictionalStartup(prepared, partial, false) !== 'block' || decideFictionalStartup(prepared, truncated, false) !== 'block') throw new Error('Décision fictive incorrecte.');
+        if (decideFictionalStartup(raw, complete, false) !== 'block' || decideFictionalStartup(prepared, complete, false) !== 'start-existing' || decideFictionalStartup(prepared, partial, false) !== 'block' || decideFictionalStartup(prepared, truncated, false) !== 'block' || [complete, partial, truncated].some(facts => decideFictionalStartup(null, facts, true) !== 'block')) throw new Error('Décision fictive incorrecte.');
         const bundle = readFileSync(join(root, 'garde-store-fictive.js'), 'utf8');
         if (bundle.length < 1000 || bundle.length > 5 * 1024 * 1024) throw new Error('Bundle fictif invalide.');
-        type Case = { label: string; value: string; facts: FakeVaultObservation; expected: 'montage' | 'refuse' };
+        type Case = { label: string; value: string | null; facts: FakeVaultObservation; expected: 'montage' | 'refuse'; confirmed?: boolean };
         const cases: Case[] = [
           { label: 'historique', value: raw!, facts: complete, expected: 'refuse' },
           { label: 'incomplet', value: prepared, facts: partial, expected: 'refuse' },
           { label: 'tronque', value: prepared, facts: truncated, expected: 'refuse' },
           { label: 'prepare', value: prepared, facts: complete, expected: 'montage' },
+          // Une confirmation ne transforme pas une copie manquante, illisible ou
+          // contenant des comptes en preuve de premier démarrage.
+          { label: 'absent-complet', value: null, facts: complete, expected: 'refuse', confirmed: true },
+          { label: 'absent-incomplet', value: null, facts: partial, expected: 'refuse', confirmed: true },
+          { label: 'absent-tronque', value: null, facts: truncated, expected: 'refuse', confirmed: true },
         ];
         failureCode = 11;
         for (const example of cases) {
@@ -134,7 +139,7 @@ try {
             return w;
           };
           const target = await create();
-          await target.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}, ${JSON.stringify(example.value)}); window.__etatAttenduFictif = ${JSON.stringify(raw)}; window.__modeTestFictif = 'schema-garde'; window.__coffresFictifs = ${JSON.stringify(example.facts)}; window.__nouvelleInstallationConfirmee = false;`);
+          await target.webContents.executeJavaScript(`${example.value === null ? '' : `localStorage.setItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}, ${JSON.stringify(example.value)});`} window.__etatAttenduFictif = ${JSON.stringify(raw)}; window.__modeTestFictif = 'schema-garde'; window.__coffresFictifs = ${JSON.stringify(example.facts)}; window.__nouvelleInstallationConfirmee = ${example.confirmed === true};`);
           await target.webContents.executeJavaScript(bundle);
           const result = await target.webContents.executeJavaScript(`new Promise(resolve => setTimeout(() => resolve({ status: window.__statutFictif, state: window.__etatObserveFictif || null, raw: localStorage.getItem(${JSON.stringify(FICTIONAL_STORAGE_KEY)}) }), 1500))`) as { status: string; state: { accounts: Array<{ id: string }>; favorites: unknown[] } | null; raw: string | null };
           if (result.status !== example.expected) throw new Error('Précontrôle fictif incorrect.');

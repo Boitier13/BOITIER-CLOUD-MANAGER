@@ -23,6 +23,7 @@ try {
   assert.equal(await readFile(join(root, 'verification-store.ok'), 'utf8'), 'OK-FICTIF');
   console.log('✔ Chromium fictif : le vrai Store réécrit l’état invalide sans contrôle ; garde de fixture bloque sans écriture');
   console.log('✔ Fixture connue chargée : 27 comptes et 4 favoris ; contrôle non utilisable pour des données réelles');
+  console.log('✔ Premier lancement fictif confirmé puis relancement bloqué sans écriture : limite de la garde expérimentale');
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) child.kill();
   await rm(root, { recursive: true, force: true });

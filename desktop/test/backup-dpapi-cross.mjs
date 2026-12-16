@@ -66,6 +66,9 @@ try {
   assert.equal(decideFictionalStartup(prepareFictionalGoogleStartup(), observed, false), 'start-existing');
   assert.equal(decideFictionalStartup(prepareFictionalGoogleStartup(), await observeFictionalClosedVaults(root, a, 'partial'), false), 'block');
   assert.equal(decideFictionalStartup(prepareFictionalGoogleStartup(), await observeFictionalClosedVaults(root, a, 'truncated'), false), 'block');
+  for (const facts of [observed, await observeFictionalClosedVaults(root, a, 'partial'), await observeFictionalClosedVaults(root, a, 'truncated'), await observeFictionalClosedVaults(root, b)]) {
+    assert.equal(decideFictionalStartup(null, facts, true), 'block');
+  }
   await assert.rejects(observeFictionalClosedVaults(root, a, 'externe'), /Scénario fictif invalide/);
   for (const raw of [null, '{stockage-fictif-invalide', '{}']) {
     assert.throws(() => requireFictionalClosedStorage(raw), /Stockage source fictif invalide/);
