@@ -1012,3 +1012,29 @@ situations valables peuvent être bloquées et d'autres anomalies peuvent échap
 la garde reste exclue du portable. La synchronisation fournisseur réelle, les
 écritures concurrentes et l'état des sessions après réinstallation ne sont pas
 validés. [CI Windows 49678983870](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49678983870).
+
+## Précontrôle relié aux copies de coffres fictifs
+
+Une expérience supplémentaire remplace, dans ce scénario uniquement, les
+identités directement injectées par la lecture des quatre coffres fictifs copiés
+et protégés par Windows. Dans la CI Windows, la copie complète est déchiffrée et
+fournit les 27 identités inventées au précontrôle. Avec les réglages fictifs
+préparés, le vrai Store est monté dans Chromium isolé et conserve les 27
+identifiants et quatre favoris testés. La fixture historique incohérente reste
+bloquée avant montage.
+
+Deux copies volontairement dégradées sont aussi examinées : l'une ne contient
+qu'un coffre, l'autre contient les quatre fichiers mais le coffre Google est
+tronqué. Leur état est déclaré **inconnu**, jamais vide, et le précontrôle bloque
+le montage. Les valeurs de réglages refusées restent inchangées après fermeture
+et réouverture de leur partition fictive. Le stockage fictif copié servant de
+source reste inchangé. Les tests locaux couvrent également le refus avec une
+identité de déchiffrement fictive incorrecte.
+
+Ce lecteur ne reconnaît que les fixtures et chemins du laboratoire : il ne
+constitue pas une détection générale des coffres BOITIER ni une validation des
+formats réels. Les copies incomplète et tronquée ont été fabriquées pour le test,
+pas produites par une panne ou une coupure électrique. La garde n'est intégrée
+ni au portable de démonstration ni à BOITIER installé ; la synchronisation et
+la validité des sessions auprès des fournisseurs restent non vérifiées.
+[CI Windows 49680774959](https://github.com/Boitier13/BOITIER-CLOUD-MANAGER/actions/runs/49680774959).
