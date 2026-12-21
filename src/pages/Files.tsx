@@ -497,7 +497,8 @@ export function Files() {
       });
     });
 
-    // Shadow recrée aussi les sous-dossiers vides, après confirmation seulement.
+    // Shadow, TeraBox et Telegram recréent aussi les sous-dossiers vides,
+    // après confirmation seulement.
     if (source.provider === 'shadow' || source.provider === 'terabox' || source.provider === 'telegram') {
       const folderBridge =
         source.provider === 'shadow'

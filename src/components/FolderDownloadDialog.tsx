@@ -62,7 +62,9 @@ export function FolderDownloadDialog({
       .finally(() => setWorking(false));
   }, [accountId, bridge, fileId]);
 
-  const prepared = Boolean(plan && (plan.files.length > 0 || providerOf(accountId) === 'shadow' || providerOf(accountId) === 'terabox'));
+  // Les fournisseurs qui recré l'arborescence (y compris les dossiers vides)
+  // acceptent un plan sans fichier : Telegram rejoint Shadow et TeraBox.
+  const prepared = Boolean(plan && (plan.files.length > 0 || providerOf(accountId) === 'shadow' || providerOf(accountId) === 'terabox' || providerOf(accountId) === 'telegram'));
 
   return (
     <Modal
