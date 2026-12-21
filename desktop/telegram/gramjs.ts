@@ -23,9 +23,16 @@ import type {
 import { dirFromCaption, extFromMime, nomFichier } from './paths.ts';
 import { estLectureLibre, lireEnTeteTDrive, projeterTDrive } from './tdrive.ts';
 import type { CorpsDocument, LigneCanal } from './tdrive.ts';
+import { pipelineMorceaux } from './flux.ts';
 
-/** Part de 512 Ko : maximum accepté par upload.getFile. */
-const PART_SIZE = 512 * 1024;
+/**
+ * Morceau de téléchargement : 1 Mo — le maximum de `upload.getFile`
+ * lorsque chaque requête tient dans un bloc d'1 Mo du fichier (offsets
+ * alignés, cf. `flux.ts`).
+ */
+const MORCEAU_TELECHARGEMENT = 1024 * 1024;
+/** Requêtes de téléchargement en vol : l'aller-retour n'est payé qu'une fois. */
+const FENETRE_TELECHARGEMENT = 4;
 /** Nombre de messages lus par page d'historique. */
 const PAGE_SIZE = 100;
 /** Délai de respiration entre deux pages (anti FloodWait). */
@@ -297,7 +304,9 @@ export class GramSession implements TelegramSession {
       file: new CustomFile(name, size, localPath),
       caption: dir,
       forceDocument: true,
-      workers: 4,
+      // Les parts montent par lots : doubler les ouvriers double le
+      // débit tant que la ligne suit (512 Ko × 8 en vol = 4 Mo).
+      workers: 8,
       progressCallback: (received) => onProgress(toNumber(received)),
     });
     const entry = entryFromMessage(message);
@@ -320,7 +329,13 @@ export class GramSession implements TelegramSession {
 
   /** Flux d'un seul corps document, reprise à l'octet `from`. */
   private fluxMorceau(
-    corps: { docId: string; docAccessHash: string; fileReference: Buffer; dcId: number },
+    corps: {
+      docId: string;
+      docAccessHash: string;
+      fileReference: Buffer;
+      dcId: number;
+      size: number;
+    },
     from: number,
     signal: AbortSignal,
   ): ReadableStream<Uint8Array> {
@@ -331,19 +346,22 @@ export class GramSession implements TelegramSession {
       fileReference: corps.fileReference,
       thumbSize: '',
     });
-    let offset = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
-    let sender: Awaited<ReturnType<TelegramClient['getSender']>> | null = null;
-    let timedOut = false;
-    return new ReadableStream<Uint8Array>({
-      pull: async (controller) => {
-        if (signal.aborted) {
-          controller.error(new Error('ERR_STREAM_PREMATURE_CLOSE'));
-          return;
-        }
+    let dc = corps.dcId;
+    let migrations = 0;
+    // Lecture d'un morceau : chaque appel est une requête `getFile` avec
+    // ses propres reprises (timeout, changement de centre de données).
+    const lire = async (offset: number): Promise<Uint8Array> => {
+      let timeouts = 0;
+      for (;;) {
+        if (signal.aborted) throw new Error('ERR_STREAM_PREMATURE_CLOSE');
         try {
-          sender = await client.getSender(sender ? sender.dcId : corps.dcId);
+          const sender = await client.getSender(dc);
           const result = await client.invokeWithSender(
-            new Api.upload.GetFile({ location, offset: bigInt(offset), limit: PART_SIZE }),
+            new Api.upload.GetFile({
+              location,
+              offset: bigInt(offset),
+              limit: MORCEAU_TELECHARGEMENT,
+            }),
             sender,
           );
           if (result instanceof Api.upload.FileCdnRedirect) {
@@ -351,26 +369,32 @@ export class GramSession implements TelegramSession {
               'Telegram sert ce fichier par son CDN : transfert non pris en charge pour l’instant.',
             );
           }
-          timedOut = false;
-          const bytes = Buffer.from(result.bytes);
-          controller.enqueue(new Uint8Array(bytes));
-          offset += bytes.length;
-          if (bytes.length < PART_SIZE) controller.close();
+          return Buffer.from(result.bytes);
         } catch (cause) {
           const erreur = cause as { errorMessage?: string };
-          // Timeout isolé : le pull suivant reprend au même offset.
-          if (erreur?.errorMessage === 'TIMEOUT' && !timedOut && !signal.aborted) {
-            timedOut = true;
-            return;
+          // Timeout isolé : une seule reprise après une courte pause.
+          if (erreur?.errorMessage === 'TIMEOUT' && timeouts < 1 && !signal.aborted) {
+            timeouts += 1;
+            await sleep(500);
+            continue;
           }
           // Le fichier vit sur un autre DC : on change de route, même offset.
-          if (cause instanceof FileMigrateError && !signal.aborted) {
-            sender = await client.getSender(cause.newDc);
-            return;
+          if (cause instanceof FileMigrateError && migrations < 3 && !signal.aborted) {
+            migrations += 1;
+            dc = cause.newDc;
+            continue;
           }
-          controller.error(cause);
+          throw cause;
         }
-      },
+      }
+    };
+    return pipelineMorceaux({
+      lire,
+      debut: from,
+      morceau: MORCEAU_TELECHARGEMENT,
+      fenetre: FENETRE_TELECHARGEMENT,
+      taille: corps.size,
+      signal,
     });
   }
 

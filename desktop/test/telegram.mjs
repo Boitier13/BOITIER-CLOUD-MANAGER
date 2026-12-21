@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TelegramVault } from '../telegram/vault.ts';
 import { TelegramService } from '../telegram/service.ts';
+import { pipelineMorceaux } from '../telegram/flux.ts';
 import {
   ROOT_FOLDER_ID,
   decodePathId,
@@ -692,5 +693,123 @@ assert.match(apiSource, /handle\(channels\.telegramSetChannel,/);
 const preloadSource = await readFile(new URL('../preload.cjs', import.meta.url), 'utf8');
 assert.match(preloadSource, /invoke\('telegram:channels'/);
 assert.match(preloadSource, /invoke\('telegram:set-channel'/);
+
+/* --------------------------------------------------------------------------
+ * Pipeline de téléchargement : plusieurs requêtes en vol, livraison dans
+ * l'ordre, reprise alignée sur les blocs d'1 Mo (core.telegram.org/api/files).
+ * ------------------------------------------------------------------------ */
+const MEGA = 1024 * 1024;
+const collecter = async (flux) => {
+  const morceaux = [];
+  for await (const morceau of flux) morceaux.push(Buffer.from(morceau));
+  return Buffer.concat(morceaux);
+};
+const fauxFichier = (longueur) => {
+  const buffer = Buffer.alloc(longueur);
+  for (let i = 0; i < longueur; i += 1) buffer[i] = i % 251;
+  return buffer;
+};
+const signalNeuf = () => new AbortController().signal;
+
+// 1. Lecture complète : ordre respecté malgré des réponses désordonnées,
+//    fenêtre respectée, aucune requête au-delà de la taille connue.
+{
+  const fichier = fauxFichier(3 * MEGA + MEGA / 2);
+  const delais = { 0: 50, [MEGA]: 30, [2 * MEGA]: 10, [3 * MEGA]: 5 };
+  const appels = [];
+  let enVol = 0;
+  let maxEnVol = 0;
+  const lire = async (offset) => {
+    appels.push(offset);
+    enVol += 1;
+    maxEnVol = Math.max(maxEnVol, enVol);
+    await new Promise((r) => setTimeout(r, delais[offset] ?? 0));
+    enVol -= 1;
+    return fichier.subarray(offset, Math.min(offset + MEGA, fichier.length));
+  };
+  const obtenu = await collecter(
+    pipelineMorceaux({
+      lire,
+      debut: 0,
+      morceau: MEGA,
+      fenetre: 4,
+      taille: fichier.length,
+      signal: signalNeuf(),
+    }),
+  );
+  assert.equal(Buffer.compare(obtenu, fichier), 0, 'contenu intact, dans l’ordre');
+  assert.deepEqual(appels, [0, MEGA, 2 * MEGA, 3 * MEGA], 'offsets alignés, rien au-delà');
+  assert.ok(maxEnVol >= 2, 'plus d’une requête en vol (pipelining effectif)');
+  assert.ok(maxEnVol <= 4, 'fenêtre jamais dépassée');
+}
+
+// 2. Reprise à un octet non aligné : requête recalée vers le bas, tête
+//    retirée — le flux commence exactement à l'octet demandé.
+{
+  const fichier = fauxFichier(3 * MEGA + 1234);
+  const debut = MEGA + 500000;
+  const appels = [];
+  const lire = async (offset) => {
+    appels.push(offset);
+    await new Promise((r) => setTimeout(r, 5));
+    return fichier.subarray(offset, Math.min(offset + MEGA, fichier.length));
+  };
+  const obtenu = await collecter(
+    pipelineMorceaux({
+      lire,
+      debut,
+      morceau: MEGA,
+      fenetre: 4,
+      taille: fichier.length,
+      signal: signalNeuf(),
+    }),
+  );
+  assert.equal(Buffer.compare(obtenu, fichier.subarray(debut)), 0, 'reprise exacte');
+  assert.equal(appels[0], MEGA, 'offset de reprise aligné sur le bloc d’1 Mo');
+}
+
+// 3. Taille inconnue : fin détectée au morceau court ; les requêtes
+//    au-delà de la fin, rejetées, ne doivent jamais devenir des rejets
+//    non traités (le test échouerait sinon).
+{
+  const fichier = fauxFichier(MEGA + 1000);
+  const lire = async (offset) => {
+    if (offset >= fichier.length) throw new Error('OFFSET_INVALID');
+    await new Promise((r) => setTimeout(r, 2));
+    return fichier.subarray(offset, Math.min(offset + MEGA, fichier.length));
+  };
+  const obtenu = await collecter(
+    pipelineMorceaux({ lire, debut: 0, morceau: MEGA, fenetre: 4, signal: signalNeuf() }),
+  );
+  assert.equal(Buffer.compare(obtenu, fichier), 0);
+  await new Promise((r) => setTimeout(r, 30));
+}
+
+// 4. Erreur réseau : rejeté à la lecture, pas de sortie silencieuse.
+{
+  const lire = async () => {
+    throw new Error('réseau indisponible');
+  };
+  await assert.rejects(
+    collecter(pipelineMorceaux({ lire, debut: 0, morceau: MEGA, fenetre: 2, signal: signalNeuf() })),
+    /réseau indisponible/,
+  );
+}
+
+// 5. Abort pendant une requête : le flux se ferme immédiatement en erreur.
+{
+  const controleur = new AbortController();
+  const lire = () => new Promise(() => {});
+  const flux = pipelineMorceaux({
+    lire,
+    debut: 0,
+    morceau: MEGA,
+    fenetre: 2,
+    signal: controleur.signal,
+  });
+  const lecture = collecter(flux);
+  setTimeout(() => controleur.abort(), 10);
+  await assert.rejects(lecture, /ERR_STREAM_PREMATURE_CLOSE/);
+}
 
 console.log('✔ Telegram : connexion, arborescence, envoi, reprise, aucune suppression');
