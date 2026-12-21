@@ -39,6 +39,10 @@ const CODES_TELEGRAM: { motif: RegExp; message: string }[] = [
     message: 'Code expiré : demandez-en un nouveau depuis la fenêtre de connexion.',
   },
   {
+    motif: /PHONE_CODE_HASH_INVALID|PHONE_CODE_HASH_EMPTY/,
+    message: 'Code obsolète : la demande n’est plus valide, recommencez la connexion.',
+  },
+  {
     motif: /SESSION_PASSWORD_NEEDED/,
     message: 'Ce compte exige un mot de passe à deux facteurs.',
   },
@@ -77,7 +81,8 @@ const CODES_TELEGRAM: { motif: RegExp; message: string }[] = [
 ];
 
 /** Erreurs réseau, reconnaissables à leur formulation. */
-const RESEAU = /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|network|offline|internet/i;
+const RESEAU =
+  /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|network|offline|internet|timeout|timed out|socket|not connected|connection closed/i;
 
 /**
  * Nettoie et traduit une erreur avant affichage.

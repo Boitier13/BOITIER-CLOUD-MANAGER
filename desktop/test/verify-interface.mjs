@@ -2986,6 +2986,16 @@ check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.
   setInput('#tg-api-id', '12345');
   setInput('#tg-api-hash', 'hashdetest1234567890');
   setInput('#tg-phone', '+225 07 00 00 00 00');
+  // Régression : chaque frappe re-rend le dialogue ; l'ancien effet de
+  // focalisation repartait alors30 ms plus tard vers le premier champ et
+  // les chiffres du numéro atterrissaient dans l'API ID.
+  screen.doc.querySelector('#tg-phone')?.focus();
+  setInput('#tg-phone', '+225 07 00 00 00 99');
+  await new Promise((r) => setTimeout(r, 90));
+  check('Telegram : la saisie du numéro ne vole pas le focus vers l’API ID',
+    screen.doc.activeElement?.id === 'tg-phone',
+    `focus=${screen.doc.activeElement?.id ?? 'aucun'}`);
+  setInput('#tg-phone', '+225 07 00 00 00 00');
   await new Promise((r) => setTimeout(r, 100));
   const receive = [...screen.doc.querySelectorAll('button')].find((e) => e.textContent.trim() === 'Recevoir le code');
   if (receive) await screen.click(receive);
