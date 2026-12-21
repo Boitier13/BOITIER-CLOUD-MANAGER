@@ -18,7 +18,7 @@ import {
   shell,
 } from 'electron';
 import { join } from 'node:path';
-import { registerIpc, emitDownload, emitUpdate, emitUpload, channels } from './api.ts';
+import { registerIpc, emitDownload, emitUpdate, emitUpload, emitTelegramUpload, channels } from './api.ts';
 import { MegaVault } from './mega/store.ts';
 import { MegaSession } from './mega/session.ts';
 import { MegaService } from './mega/service.ts';
@@ -26,6 +26,9 @@ import { ShadowService } from './shadow/service.ts';
 import { ShadowVault } from './shadow/vault.ts';
 import { TeraBoxVault } from './terabox/vault.ts';
 import { TeraBoxService } from './terabox/service.ts';
+import { TelegramVault } from './telegram/vault.ts';
+import { TelegramService } from './telegram/service.ts';
+import { GramSession } from './telegram/gramjs.ts';
 import { traceMiseAJour, Updater } from './updater.ts';
 import { loadEnvFile, readGoogleConfig } from './config.ts';
 import { initLog, log, logPath as currentLogPath, sinceStart } from './log.ts';
@@ -59,6 +62,7 @@ let service: GoogleService | null = null;
 let updater: Updater | null = null;
 /** Service MEGA du lancement en cours : fermé proprement à la sortie. */
 let megaService: MegaService | null = null;
+let telegramService: TelegramService | null = null;
 let current: BrowserWindow | null = null;
 /** Chemin du journal de démarrage, affiché dans les messages d'erreur. */
 let logPath: string | null = null;
@@ -526,7 +530,38 @@ function boot(): void {
       if (event.status === 'done' || event.status === 'error') notifierTransfert(event);
     } },
   );
-  registerIpc(win, service, updater, { session: mega.session, service: mega }, shadow, terabox, transferGuard);
+  // Telegram : compte personnel MTProto, coffre chiffré, pas de corbeille —
+  // les événements d'envoi suivent le canal MEGA côté interface.
+  const telegram = new TelegramService(
+    new TelegramVault(dataDir ?? resolveDataDir(app.getPath('appData')), protect, unprotect),
+    {
+      factory: (apiId, apiHash, session) => new GramSession(apiId, apiHash, session),
+      ...(process.env.TELEGRAM_API_ID ? { envApiId: process.env.TELEGRAM_API_ID } : {}),
+      ...(process.env.TELEGRAM_API_HASH ? { envApiHash: process.env.TELEGRAM_API_HASH } : {}),
+      emitDownload: (event) => {
+        transferGuard.observe(event);
+        for (const target of windows) if (!target.isDestroyed()) emitDownload(target, event);
+        if (event.status === 'done' || event.status === 'error') notifierTransfert(event);
+      },
+      emitUpload: (event) => {
+        for (const target of windows) if (!target.isDestroyed()) emitTelegramUpload(target, event);
+        if (event.status === 'done' || event.status === 'error') {
+          notifierTransfert({
+            id: event.id,
+            name: event.name,
+            status: event.status,
+            received: event.received,
+            size: event.size,
+            speed: 0,
+            ...(event.message ? { message: event.message } : {}),
+          });
+        }
+      },
+      fallbackDir: async () => defaultDownloadDir(app.getPath('downloads')),
+    },
+  );
+  telegramService = telegram;
+  registerIpc(win, service, updater, { session: mega.session, service: mega }, shadow, terabox, telegram, transferGuard);
   // La vérification démarre douze secondes après : l'interface passe d'abord.
   updater.start();
   log(`fenêtre créée · +${sinceStart()} ms`);
@@ -590,6 +625,8 @@ async function start(): Promise<void> {
     // Les sessions MEGA gardent des connexions ouvertes : on les ferme pour que
     // le processus se termine réellement, sans attendre l'expiration des délais.
     void megaService?.session.closeAll();
+    // Même chose pour les connexions MTProto Telegram.
+    void telegramService?.closeAll();
   });
 
   app.on('window-all-closed', () => {

@@ -25,7 +25,8 @@ export function isRealAccount(account: Account): boolean {
     (account.provider === 'gdrive' && account.source === 'google') ||
     (account.provider === 'mega' && account.source === 'mega') ||
     (account.provider === 'shadow' && account.source === 'shadow') ||
-    (account.provider === 'terabox' && account.source === 'terabox')
+    (account.provider === 'terabox' && account.source === 'terabox') ||
+    (account.provider === 'telegram' && account.source === 'telegram')
   );
 }
 
@@ -34,6 +35,7 @@ export function realAccountId(account: Account): string | undefined {
   if (account.provider === 'mega') return account.megaId ?? account.id;
   if (account.provider === 'shadow') return account.shadowId ?? account.id;
   if (account.provider === 'terabox') return account.teraboxId ?? account.id;
+  if (account.provider === 'telegram') return account.telegramId ?? account.id;
   return account.googleId ?? (account.source === 'google' ? account.id : undefined);
 }
 

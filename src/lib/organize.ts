@@ -37,6 +37,7 @@ const CLOUD_FOLDER: Record<ProviderId, string> = {
   mega: 'MEGA',
   shadow: 'Shadow Drive',
   terabox: 'TeraBox',
+  telegram: 'Telegram',
 };
 
 /** Nom du dossier de cloud, pour les téléchargements de dossiers entiers. */

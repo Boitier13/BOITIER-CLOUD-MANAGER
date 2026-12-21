@@ -18,8 +18,10 @@ import { GoogleConnectDialog, GoogleSetupDialog } from '../components/GoogleDial
 import { MegaConnectDialog } from '../components/MegaDialogs';
 import { ShadowDialog } from '../components/ShadowDialog';
 import { TeraBoxDialog } from '../components/TeraBoxDialog';
+import { TelegramDialog } from '../components/TelegramDialog';
 import { useTeraBoxSync } from '../hooks/useTeraBox';
 import { useShadowAccountSync } from '../hooks/useShadow';
+import { useTelegramSync } from '../hooks/useTelegram';
 import { useMegaAccountSync } from '../hooks/useMega';
 import { useGoogleAccountSync, useGoogleClientStatus } from '../hooks/useGoogle';
 import { getBridge, isDesktop } from '../lib/bridge';
@@ -69,6 +71,15 @@ function useDisconnect(): (account: Account) => Promise<boolean> {
           toast.push((cause as Error).message || 'Déconnexion TeraBox impossible', 'error');
           return false;
         }
+      } else if (account.provider === 'telegram') {
+        try {
+          if (!pont?.telegram || !account.telegramId) throw new Error('Coffre Telegram indisponible.');
+          // `telegramId` porte déjà le préfixe côté fournisseur (`telegram-…`).
+          await pont.telegram.disconnect(account.telegramId);
+        } catch (cause) {
+          toast.push((cause as Error).message || 'Déconnexion Telegram impossible', 'error');
+          return false;
+        }
       } else if (account.provider === 'shadow') {
         try {
           if (!pont?.shadow || !account.shadowId) throw new Error('Coffre Shadow Drive indisponible.');
@@ -101,6 +112,7 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
     | { kind: 'megaConnect'; reconnect?: Account }
     | { kind: 'shadowConnect'; reconnect?: Account }
     | { kind: 'teraboxConnect'; reconnect?: Account }
+    | { kind: 'telegramConnect'; reconnect?: Account }
     | { kind: 'googleSetup' }
     | { kind: 'googleConnect'; reconnect?: boolean }
     | { kind: 'rename'; account: Account }
@@ -113,6 +125,7 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
   useMegaAccountSync();
   useShadowAccountSync();
   useTeraBoxSync();
+  useTelegramSync();
   const applyGoogleAccount = useGoogleAccountSync();
   const desktop = isDesktop();
 
@@ -177,6 +190,8 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
             {realAccounts.length
               ? provider === 'terabox'
                 ? `${formatDecimal(realAccounts.length)} compte(s) TeraBox connecté(s) — accès Web provisoire.`
+                : provider === 'telegram'
+                ? `${formatDecimal(realAccounts.length)} compte${realAccounts.length > 1 ? 's' : ''} Telegram connecté${realAccounts.length > 1 ? 's' : ''} — envoi et lecture de fichiers dans un canal privé ; aucune suppression (pas de corbeille).`
                 : provider === 'shadow'
                 ? `${formatDecimal(realAccounts.length)} compte(s) Shadow Drive connecté(s) — lecture, téléchargement et corbeille contrôlée des doublons.`
                 : provider === 'mega'
@@ -188,6 +203,8 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                   } Google connecté${realAccounts.length > 1 ? 's' : ''} — lecture, téléchargement et corbeille contrôlée des doublons, sans suppression définitive.`
               : provider === 'terabox'
                 ? 'Aucun compte connecté. Connectez TeraBox avec votre session Web.'
+                : provider === 'telegram'
+                ? 'Aucun compte connecté. Connectez votre compte personnel : films et séries partent en messages privés, jamais supprimés.'
                 : provider === 'shadow'
                 ? 'Aucun compte connecté. Connectez Shadow Drive avec un jeton WebDAV dédié.'
                 : provider === 'mega'
@@ -211,6 +228,10 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
               ) : null}
               {provider === 'terabox' ? (
                 <button type="button" className="btn btn--primary" onClick={() => setDialog({ kind: 'teraboxConnect' })}><Plus size={14} /> Connecter TeraBox</button>
+              ) : provider === 'telegram' ? (
+                <button type="button" className="btn btn--primary" onClick={() => setDialog({ kind: 'telegramConnect' })}>
+                  <Plus size={14} strokeWidth={2.4} /> Connecter Telegram
+                </button>
               ) : provider === 'shadow' ? (
                 <button type="button" className="btn btn--primary" onClick={() => setDialog({ kind: 'shadowConnect' })}>
                   <Plus size={14} strokeWidth={2.4} /> Connecter Shadow Drive
@@ -274,12 +295,15 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
             <span className="stat-block__label">Espace utilisé</span>
             <span className="stat-block__value tnum">
               {formatBytes(totals.used)}
-              <small>sur {formatBytes(totals.quota)}</small>
+              {/* Telegram ne publie aucun quota : « sur 0 o » serait un mensonge. */}
+              <small>{totals.quota > 0 ? `sur ${formatBytes(totals.quota)}` : 'indexé localement'}</small>
             </span>
           </div>
           <div className="stat-block">
             <span className="stat-block__label">Occupation</span>
-            <span className="stat-block__value tnum">{percent(totals.ratio)}</span>
+            <span className="stat-block__value tnum">
+              {totals.quota > 0 ? percent(totals.ratio) : '—'}
+            </span>
           </div>
           <div className="stat-block" style={{ width: 128 }}>
             <span className="stat-block__label">Quota global</span>
@@ -354,7 +378,7 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                   <button
                     type="button"
                     className="btn btn--sm btn--primary"
-                    onClick={() => provider === 'terabox' ? setDialog({ kind: 'teraboxConnect' }) : provider === 'shadow' ? setDialog({ kind: 'shadowConnect' }) : provider === 'mega' ? setDialog({ kind: 'megaConnect' }) : setDialog(googleClient.status?.configured ? { kind: 'googleConnect' } : { kind: 'googleSetup' })}
+                    onClick={() => provider === 'terabox' ? setDialog({ kind: 'teraboxConnect' }) : provider === 'telegram' ? setDialog({ kind: 'telegramConnect' }) : provider === 'shadow' ? setDialog({ kind: 'shadowConnect' }) : provider === 'mega' ? setDialog({ kind: 'megaConnect' }) : setDialog(googleClient.status?.configured ? { kind: 'googleConnect' } : { kind: 'googleSetup' })}
                   >
                     <Plus size={13} />
                     Connecter {def.name}
@@ -402,7 +426,11 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                       }
                     >
                       <LockKeyhole size={9} />
-                      {provider === 'mega' ? 'Lecture, envoi + corbeille' : 'Lecture + corbeille'}
+                      {provider === 'mega'
+                        ? 'Lecture, envoi + corbeille'
+                        : provider === 'telegram'
+                          ? 'Lecture + envoi · pas de corbeille'
+                          : 'Lecture + corbeille'}
                     </span>
                   </span>
                   <span className="account-row__email">{account.email}</span>
@@ -447,6 +475,8 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                         const requete =
                           provider === 'terabox'
                             ? pont.terabox?.usage(compteId).then((mesure) => mesure ? { status: 'connected' as const, ...mesure } : null)
+                            : provider === 'telegram'
+                            ? pont.telegram?.usage(compteId).then((mesure) => mesure ? { status: 'connected' as const, ...mesure } : null)
                             : provider === 'shadow'
                             ? pont.shadow?.usage(compteId).then((mesure) => mesure ? { status: 'connected' as const, ...mesure } : null)
                             : provider === 'mega'
@@ -491,12 +521,16 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                     title={
                       provider === 'mega'
                         ? `Reconnecter ${account.name} — rouvrir la session MEGA`
+                        : provider === 'telegram'
+                        ? `Reconnecter ${account.name} — renvoyer un code Telegram`
                         : `Reconnecter ${account.name} — renouveler l’autorisation ${def.name}`
                     }
                     aria-label={`Reconnecter ${account.name}`}
                     onClick={() =>
                       provider === 'terabox'
                         ? setDialog({ kind: 'teraboxConnect', reconnect: account })
+                        : provider === 'telegram'
+                        ? setDialog({ kind: 'telegramConnect', reconnect: account })
                         : provider === 'shadow'
                         ? setDialog({ kind: 'shadowConnect', reconnect: account })
                         : provider === 'mega'
@@ -587,9 +621,12 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
             </>
           ) : (
             <>
-              <LockKeyhole size={11} /> Lecture et téléchargement ; seule écriture
+              <LockKeyhole size={11} />{' '}
+              {provider === 'telegram'
+                ? 'Lecture, envoi et téléchargement ; aucune suppression possible — Telegram n’a pas de corbeille. Identifiants API et session chiffrés par Windows.'
+                : <>Lecture et téléchargement ; seule écriture
               possible : la mise à la corbeille d’un doublon confirmé dans
-              Inventaire, jamais définitive. {provider === 'shadow' ? 'Le jeton WebDAV est conservé chiffré par Windows.' : provider === 'terabox' ? 'La session Web provisoire est chiffrée par Windows.' : 'Le jeton Google ne circule pas dans l’interface.'}
+              Inventaire, jamais définitive. {provider === 'shadow' ? 'Le jeton WebDAV est conservé chiffré par Windows.' : provider === 'terabox' ? 'La session Web provisoire est chiffrée par Windows.' : 'Le jeton Google ne circule pas dans l’interface.'}</>}
             </>
           )
         ) : (
@@ -618,6 +655,21 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
 
       {dialog?.kind === 'shadowConnect' ? (
         <ShadowDialog reconnect={dialog.reconnect} onClose={() => setDialog(null)} onConnected={() => { setDialog(null); toast.push('Compte Shadow Drive connecté', 'ok'); }} />
+      ) : null}
+
+      {dialog?.kind === 'telegramConnect' ? (
+        <TelegramDialog
+          reconnect={dialog.reconnect}
+          onClose={() => setDialog(null)}
+          onConnected={() => {
+            const reconnecte = Boolean(dialog.reconnect);
+            setDialog(null);
+            toast.push(
+              reconnecte ? 'Compte Telegram reconnecté' : 'Compte Telegram connecté',
+              'ok',
+            );
+          }}
+        />
       ) : null}
 
       {dialog?.kind === 'megaConnect' ? (
@@ -789,6 +841,8 @@ function DeleteDialog({
             ? 'L’autorisation Google sera révoquée et le jeton chiffré effacé de cet ordinateur.'
             : account.provider === 'terabox'
               ? 'La session chiffrée sera effacée de cet ordinateur ; elle peut rester active chez TeraBox.'
+              : account.provider === 'telegram'
+                ? 'La session Telegram chiffrée sera effacée de cet ordinateur. Le canal privé et ses fichiers restent intacts sur Telegram.'
               : account.provider === 'shadow'
               ? 'Le jeton chiffré sera effacé de cet ordinateur. Pour le révoquer aussi chez Shadow, supprimez-le dans votre compte Shadow Drive.'
               : 'La session MEGA sera déconnectée et ses données locales effacées.'} Vos fichiers ne sont pas touchés.

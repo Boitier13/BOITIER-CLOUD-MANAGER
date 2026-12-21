@@ -148,4 +148,37 @@ contextBridge.exposeInMainWorld('boitier', {
       return () => ipcRenderer.removeListener('mega:upload-event', handler);
     },
   },
+  /* Telegram : compte personnel MTProto — pas de corbeille, donc pas de trash. */
+  telegram: {
+    accounts: () => invoke('telegram:accounts'),
+    /** Vrai si TELEGRAM_API_ID / TELEGRAM_API_HASH sont fournis par l'environnement. */
+    apiEnv: () => invoke('telegram:api-env'),
+    beginLogin: (apiId, apiHash, phone, expectedId) =>
+      invoke('telegram:begin-login', apiId, apiHash, phone, expectedId),
+    submitCode: (code) => invoke('telegram:submit-code', code),
+    submitPassword: (password) => invoke('telegram:submit-password', password),
+    cancelLogin: () => invoke('telegram:cancel-login'),
+    disconnect: (accountId) => invoke('telegram:disconnect', accountId),
+    list: (accountId, folderId) => invoke('telegram:list', accountId, folderId),
+    locate: (accountId, fileId) => invoke('telegram:locate', accountId, fileId),
+    search: (accountId, term) => invoke('telegram:search', accountId, term),
+    recent: (accountId, limit) => invoke('telegram:recent', accountId, limit),
+    usage: (accountId) => invoke('telegram:usage', accountId),
+    plan: (accountId, folderId) => invoke('telegram:plan', accountId, folderId),
+    prepareFolders: (base, paths) => invoke('telegram:prepare-folders', base, paths),
+    download: (request) => invoke('telegram:download', request),
+    pause: (id) => invoke('telegram:pause', id),
+    resume: (id) => invoke('telegram:resume', id),
+    cancel: (id) => invoke('telegram:cancel', id),
+    inspect: (accountId, fileId) => invoke('telegram:inspect', accountId, fileId),
+    /** Ouvre la boîte de dialogue du système, puis téléverse les fichiers choisis. */
+    uploadFiles: (accountId, folderId) => invoke('telegram:upload-files', accountId, folderId),
+    /** Ouvre la sélection de dossier, puis téléverse l'arborescence entière. */
+    uploadFolder: (accountId, folderId) => invoke('telegram:upload-folder', accountId, folderId),
+    onUpload: (listener) => {
+      const handler = (_event, event) => listener(event);
+      ipcRenderer.on('telegram:upload-event', handler);
+      return () => ipcRenderer.removeListener('telegram:upload-event', handler);
+    },
+  },
 });

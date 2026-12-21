@@ -137,6 +137,10 @@ function physicalKey(entry: InventoryEntry): string {
 }
 
 function eligible(entry: InventoryEntry): boolean {
+  // Telegram n'a pas de corbeille : rien de ce compte ne peut être mis à la
+  // corbeille, et rien n'y serait conservable à la place d'ailleurs. Les
+  // fichiers Telegram restent hors plan — aucune suppression proposée.
+  if (entry.provider === 'telegram') return false;
   return (
     entry.kind === 'file' &&
     entry.status === 'OK' &&

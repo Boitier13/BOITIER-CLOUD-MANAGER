@@ -11,6 +11,7 @@ import {
   Folder,
   FolderDown,
   FolderOpen,
+  FolderUp,
   HardDrive,
   Home as HomeIcon,
   ListFilter,
@@ -60,7 +61,14 @@ import { getChildren } from '../lib/tree';
 import { cloudFolder, downloadSubPath } from '../lib/organize';
 import { joinFolder } from '../lib/downloadFolder';
 import { useSystemFolder } from '../lib/systemFolder';
-import { downloadAccount, onMegaUpload, uploadToMega } from '../lib/cloud';
+import {
+  downloadAccount,
+  onMegaUpload,
+  onTelegramUpload,
+  uploadFilesToTelegram,
+  uploadFolderToTelegram,
+  uploadToMega,
+} from '../lib/cloud';
 import { driveFolderUrl } from '../lib/driveLinks';
 import { chrono } from '../lib/trace';
 import { Meter, TypeIcon } from '../components/visuals';
@@ -149,6 +157,17 @@ export function Files() {
     return onMegaUpload((event) => {
       if (event.status === 'done') {
         toast.push(`« ${event.name} » envoyé sur MEGA`);
+      } else if (event.status === 'error') {
+        toast.push(`Envoi de « ${event.name} » impossible : ${event.message ?? 'erreur inconnue'}`);
+      }
+    });
+  }, [toast]);
+
+  // Progression des envois Telegram : mêmes bulles que MEGA, fournisseur propre.
+  useEffect(() => {
+    return onTelegramUpload((event) => {
+      if (event.status === 'done') {
+        toast.push(`« ${event.name} » envoyé sur Telegram`);
       } else if (event.status === 'error') {
         toast.push(`Envoi de « ${event.name} » impossible : ${event.message ?? 'erreur inconnue'}`);
       }
@@ -479,8 +498,13 @@ export function Files() {
     });
 
     // Shadow recrée aussi les sous-dossiers vides, après confirmation seulement.
-    if (source.provider === 'shadow' || source.provider === 'terabox') {
-      const folderBridge = source.provider === 'shadow' ? bridge.shadow : bridge.terabox;
+    if (source.provider === 'shadow' || source.provider === 'terabox' || source.provider === 'telegram') {
+      const folderBridge =
+        source.provider === 'shadow'
+          ? bridge.shadow
+          : source.provider === 'telegram'
+            ? bridge.telegram
+            : bridge.terabox;
       if (!folderBridge?.prepareFolders) { toast.push(`${PROVIDERS[source.provider].name} indisponible`, 'error'); return; }
       const base = [root, folderName].filter(Boolean).join('/');
       try {
@@ -947,6 +971,87 @@ export function Files() {
                       <Upload size={12} />
                       {envoiEnCours ? 'Envoi…' : 'Envoyer sur MEGA'}
                     </button>
+                  ) : null}
+                  {account.provider === 'telegram' && !sharedView && !searchMode ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        title="Choisir des fichiers sur cet ordinateur et les envoyer dans ce dossier Telegram"
+                        onClick={() => {
+                          setEnvoiEnCours(true);
+                          void uploadFilesToTelegram(remoteId as string, driveFolderId(path))
+                            .then((resultat) => {
+                              const morceaux: string[] = [];
+                              if (resultat.sent) {
+                                reloadRemote(remoteId, path);
+                                morceaux.push(
+                                  `${resultat.sent} fichier${resultat.sent > 1 ? 's' : ''} envoyé${resultat.sent > 1 ? 's' : ''} sur Telegram`,
+                                );
+                              }
+                              if (resultat.failed) {
+                                morceaux.push(`${resultat.failed} échec${resultat.failed > 1 ? 's' : ''}`);
+                              }
+                              if (resultat.skipped) {
+                                morceaux.push(`${resultat.skipped} ignoré${resultat.skipped > 1 ? 's' : ''} (limite 2 Go)`);
+                              }
+                              if (!morceaux.length) {
+                                toast.push('Aucun fichier envoyé', 'warn');
+                                return;
+                              }
+                              toast.push(
+                                morceaux.join(' · '),
+                                resultat.sent ? 'ok' : 'error',
+                              );
+                            })
+                            .catch((cause: Error) => {
+                              toast.push(cause.message || 'Envoi vers Telegram impossible', 'error');
+                            })
+                            .finally(() => setEnvoiEnCours(false));
+                        }}
+                        disabled={envoiEnCours}
+                      >
+                        <Upload size={12} />
+                        {envoiEnCours ? 'Envoi…' : 'Fichiers → Telegram'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        title="Choisir un dossier : l’arborescence (série/saison/épisode) part telle quelle vers Telegram"
+                        onClick={() => {
+                          setEnvoiEnCours(true);
+                          void uploadFolderToTelegram(remoteId as string, driveFolderId(path))
+                            .then((resultat) => {
+                              const morceaux: string[] = [];
+                              if (resultat.sent) {
+                                reloadRemote(remoteId, path);
+                                morceaux.push(
+                                  `${resultat.sent} fichier${resultat.sent > 1 ? 's' : ''} envoyé${resultat.sent > 1 ? 's' : ''} sur Telegram`,
+                                );
+                              }
+                              if (resultat.failed) {
+                                morceaux.push(`${resultat.failed} échec${resultat.failed > 1 ? 's' : ''}`);
+                              }
+                              if (resultat.skipped) {
+                                morceaux.push(`${resultat.skipped} ignoré${resultat.skipped > 1 ? 's' : ''} (limite 2 Go ou profondeur)`);
+                              }
+                              if (!morceaux.length) {
+                                toast.push('Aucun fichier envoyé', 'warn');
+                                return;
+                              }
+                              toast.push(morceaux.join(' · '), resultat.sent ? 'ok' : 'error');
+                            })
+                            .catch((cause: Error) => {
+                              toast.push(cause.message || 'Envoi vers Telegram impossible', 'error');
+                            })
+                            .finally(() => setEnvoiEnCours(false));
+                        }}
+                        disabled={envoiEnCours}
+                      >
+                        <FolderUp size={12} />
+                        Dossier → Telegram
+                      </button>
+                    </>
                   ) : null}
                   <span className="selection-bar__hint">
                     <MousePointerClick size={11} />

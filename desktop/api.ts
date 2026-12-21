@@ -16,6 +16,7 @@ import type { MegaSession } from './mega/session.ts';
 import type { ShadowService } from './shadow/service.ts';
 import type { TeraBoxService } from './terabox/service.ts';
 import { loginTeraBox } from './terabox/login.ts';
+import type { TelegramService, TelegramUploadEvent } from './telegram/service.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { log, logPath, sinceStart } from './log.ts';
 import type { ExpectedRemoteFile } from './remote-trash.ts';
@@ -116,6 +117,29 @@ export const channels = {
   /** Ouvre la boîte de dialogue puis téléverse dans le dossier courant. */
   megaUpload: 'mega:upload',
   megaUploadEvent: 'mega:upload-event',
+  /* Telegram (compte personnel MTProto) : lecture, envoi, téléchargement. */
+  telegramAccounts: 'telegram:accounts',
+  telegramApiEnv: 'telegram:api-env',
+  telegramBeginLogin: 'telegram:begin-login',
+  telegramSubmitCode: 'telegram:submit-code',
+  telegramSubmitPassword: 'telegram:submit-password',
+  telegramCancelLogin: 'telegram:cancel-login',
+  telegramDisconnect: 'telegram:disconnect',
+  telegramList: 'telegram:list',
+  telegramLocate: 'telegram:locate',
+  telegramSearch: 'telegram:search',
+  telegramRecent: 'telegram:recent',
+  telegramUsage: 'telegram:usage',
+  telegramPlan: 'telegram:plan',
+  telegramPrepareFolders: 'telegram:prepare-folders',
+  telegramDownload: 'telegram:download',
+  telegramPause: 'telegram:pause',
+  telegramResume: 'telegram:resume',
+  telegramCancel: 'telegram:cancel',
+  telegramInspect: 'telegram:inspect',
+  telegramUploadFiles: 'telegram:upload-files',
+  telegramUploadFolder: 'telegram:upload-folder',
+  telegramUploadEvent: 'telegram:upload-event',
   /** Mises à jour : état, vérification, installation. */
   updateState: 'update:state',
   updateCheck: 'update:check',
@@ -175,6 +199,7 @@ export function registerIpc(
   mega?: { session: MegaSession; service: MegaService },
   shadow?: ShadowService,
   terabox?: TeraBoxService,
+  telegram?: TelegramService,
   guard?: TransferReloadGuard,
 ): void {
   // Une seule instance : les gestionnaires ne sont enregistrés qu'une fois,
@@ -356,6 +381,81 @@ export function registerIpc(
     handle(channels.shadowCancel, (id: string) => shadow.cancel(String(id)));
   }
 
+  if (telegram) {
+    handle(channels.telegramAccounts, () => telegram.accounts());
+    handle(channels.telegramApiEnv, () => telegram.apiFromEnvironment());
+    handle(
+      channels.telegramBeginLogin,
+      (apiId?: string, apiHash?: string, phone?: string, expectedId?: string) =>
+        telegram.beginLogin(
+          apiId === undefined || apiId === null ? undefined : String(apiId),
+          apiHash === undefined || apiHash === null ? undefined : String(apiHash),
+          phone === undefined || phone === null ? undefined : String(phone),
+          expectedId ? String(expectedId) : undefined,
+        ),
+    );
+    handle(channels.telegramSubmitCode, (code: string) => telegram.submitCode(String(code ?? '')));
+    handle(channels.telegramSubmitPassword, (password: string) =>
+      telegram.submitPassword(String(password ?? '')),
+    );
+    handle(channels.telegramCancelLogin, () => telegram.cancelLogin());
+    handle(channels.telegramDisconnect, (id: string) => telegram.disconnect(String(id)));
+    handle(channels.telegramList, (id: string, folder: string) =>
+      telegram.list(String(id), String(folder ?? 'root')),
+    );
+    handle(channels.telegramLocate, (id: string, file: string) =>
+      telegram.locate(String(id), String(file)),
+    );
+    handle(channels.telegramSearch, (id: string, term: string) =>
+      telegram.search(String(id), String(term ?? '')),
+    );
+    handle(channels.telegramRecent, (id: string, limit?: number) => telegram.recent(String(id), limit));
+    handle(channels.telegramUsage, (id: string) => telegram.usage(String(id)));
+    handle(channels.telegramPlan, (id: string, folder: string) =>
+      telegram.plan(String(id), String(folder ?? 'root')),
+    );
+    handle(channels.telegramInspect, (id: string, file: string) =>
+      telegram.inspect(String(id), String(file ?? '')),
+    );
+    handle(channels.telegramPrepareFolders, (base: string, paths: string[]) =>
+      telegram.prepareFolders(String(base ?? ''), paths),
+    );
+    handle(channels.telegramDownload, (request: Parameters<TelegramService['download']>[0]) =>
+      guarded(request.id, () => telegram.download(request), () => telegram.pause(request.id)),
+    );
+    handle(channels.telegramPause, (id: string) => telegram.pause(String(id)));
+    handle(channels.telegramResume, (id: string) =>
+      guarded(String(id), () => telegram.resume(String(id)), () => telegram.pause(String(id))),
+    );
+    handle(channels.telegramCancel, (id: string) => telegram.cancel(String(id)));
+    handle(channels.telegramUploadFiles, async (id: string, folder: string) => {
+      const options = {
+        title: 'Fichiers à envoyer sur Telegram',
+        properties: ['openFile', 'multiSelections'] as const,
+      };
+      const resultat = _win
+        ? await dialog.showOpenDialog(_win, { ...options, properties: [...options.properties] })
+        : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
+      if (resultat.canceled || !resultat.filePaths.length) {
+        return { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
+      }
+      return telegram.uploadFiles(String(id), String(folder ?? 'root'), resultat.filePaths);
+    });
+    handle(channels.telegramUploadFolder, async (id: string, folder: string) => {
+      const options = {
+        title: 'Dossier à envoyer sur Telegram (arborescence conservée)',
+        properties: ['openDirectory'] as const,
+      };
+      const resultat = _win
+        ? await dialog.showOpenDialog(_win, { ...options, properties: [...options.properties] })
+        : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
+      if (resultat.canceled || !resultat.filePaths.length) {
+        return { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
+      }
+      return telegram.uploadFolder(String(id), String(folder ?? 'root'), resultat.filePaths[0]);
+    });
+  }
+
   // Mises à jour. `state` est une lecture sans effet de bord ; `check` et
   // `install` sont les deux seules actions, et l'installation exige qu'une
   // version ait été préalablement téléchargée.
@@ -504,6 +604,12 @@ export function emitDownload(win: BrowserWindow, event: DownloadEvent): void {
 export function emitUpload(win: BrowserWindow, event: UploadEvent): void {
   if (win.isDestroyed()) return;
   win.webContents.send(channels.megaUploadEvent, event);
+}
+
+/** Diffuse la progression d'un téléversement Telegram vers la fenêtre. */
+export function emitTelegramUpload(win: BrowserWindow, event: TelegramUploadEvent): void {
+  if (win.isDestroyed()) return;
+  win.webContents.send(channels.telegramUploadEvent, event);
 }
 
 /** Diffuse l'état des mises à jour vers la fenêtre. */

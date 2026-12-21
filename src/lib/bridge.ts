@@ -90,6 +90,42 @@ export type MegaUploadEvent = {
   message?: string;
 };
 
+/** Compte Telegram tel que le processus principal le décrit (jamais la session). */
+export type TelegramAccountInfo = {
+  accountId: string;
+  name: string;
+  phone: string;
+  username?: string;
+  usedBytes: number;
+  quotaBytes: number;
+  status: 'connected' | 'expired';
+};
+
+/** Étape rendue par la connexion Telegram (code, puis mot de passe 2FA si besoin). */
+export type TelegramLoginStep =
+  | { step: 'code' }
+  | { step: 'password'; hint?: string }
+  | { step: 'ok'; account: TelegramAccountInfo };
+
+/** Progression d'un téléversement Telegram (même forme que MEGA). */
+export type TelegramUploadEvent = {
+  id: string;
+  accountId: string;
+  name: string;
+  status: 'running' | 'done' | 'error';
+  received: number;
+  size: number;
+  message?: string;
+};
+
+/** Bilan d'un envoi de fichiers ou d'un dossier vers Telegram. */
+export type TelegramUploadResult = {
+  sent: number;
+  failed: number;
+  skipped: number;
+  totalBytes: number;
+};
+
 /** Plan de téléchargement d'un dossier entier (métadonnées seules). */
 export type GoogleFolderPlan = {
   files: { fileId: string; path: string; size: number; mimeType: string }[];
@@ -339,6 +375,44 @@ export interface BoitierBridge {
     inspect?(accountId: string, fileId: string): Promise<GoogleFile>;
     trash?(request: RemoteFileTrashRequest): Promise<RemoteFileTrashResult>;
     onUpload(listener: (event: MegaUploadEvent) => void): () => void;
+  };
+  /**
+   * Telegram (compte personnel, MTProto) : lecture, envoi et téléchargement.
+   *
+   * Pas de `trash` : Telegram n'a pas de corbeille, toute suppression y serait
+   * définitive — l'application ne propose donc aucune suppression côté Telegram.
+   */
+  telegram?: {
+    accounts(): Promise<TelegramAccountInfo[]>;
+    /** Vrai si l'environnement fournit déjà l'API ID / Hash (champs masqués). */
+    apiEnv?(): Promise<boolean>;
+    beginLogin(
+      apiId?: string,
+      apiHash?: string,
+      phone?: string,
+      expectedId?: string,
+    ): Promise<TelegramLoginStep>;
+    submitCode(code: string): Promise<TelegramLoginStep>;
+    submitPassword(password: string): Promise<TelegramLoginStep>;
+    cancelLogin(): Promise<void>;
+    disconnect(accountId: string): Promise<void>;
+    list(accountId: string, folderId: string): Promise<GoogleFile[]>;
+    locate(accountId: string, fileId: string): Promise<{ id: string; name: string }[]>;
+    search(accountId: string, term: string): Promise<GoogleFile[]>;
+    recent(accountId: string, limit?: number): Promise<GoogleFile[]>;
+    usage(accountId: string): Promise<{ usedBytes: number; quotaBytes: number }>;
+    plan(accountId: string, folderId: string): Promise<GoogleFolderPlan>;
+    prepareFolders(base: string, paths: string[]): Promise<void>;
+    download(request: GoogleDownloadRequest): Promise<void>;
+    pause(id: string): Promise<void>;
+    resume(id: string): Promise<boolean>;
+    cancel(id: string): Promise<void>;
+    inspect(accountId: string, fileId: string): Promise<GoogleFile>;
+    /** Ouvre la sélection de fichiers (processus principal), puis téléverse. */
+    uploadFiles(accountId: string, folderId: string): Promise<TelegramUploadResult>;
+    /** Ouvre la sélection de dossier (processus principal), puis téléverse l'arborescence. */
+    uploadFolder(accountId: string, folderId: string): Promise<TelegramUploadResult>;
+    onUpload(listener: (event: TelegramUploadEvent) => void): () => void;
   };
 }
 

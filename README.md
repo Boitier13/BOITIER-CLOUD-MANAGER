@@ -1,18 +1,19 @@
 # BOITIER CLOUD MANAGER
 
 Application de bureau personnelle pour parcourir et télécharger les fichiers de
-vos comptes **Google Drive, MEGA, Shadow Drive et TeraBox** depuis une interface unique.
+vos comptes **Google Drive, MEGA, Shadow Drive, TeraBox et Telegram** depuis une
+interface unique.
 
 > **Uniquement de vrais comptes.** L’application ne présente aucune donnée
 > inventée : sans compte connecté, elle affiche un écran vide qui explique quoi
 > faire. Toutes les informations affichées — comptes, dossiers, tailles, quotas —
 > viennent des fournisseurs connectés.
 >
-> L’accès est très encadré : lecture, recherche et téléchargement, avec une
-> seule écriture distante — la mise à la corbeille d’un doublon confirmé dans
-> l’écran **Inventaire**. L’application ne supprime définitivement aucun
-> fichier et ne vide jamais les corbeilles. Aucun mot de passe Google ne lui
-> est transmis : la connexion a lieu dans votre navigateur.
+> L’accès est très encadré : lecture, recherche, téléchargement et envoi (MEGA,
+> Telegram), avec une écriture distante encadrée — la mise à la corbeille d’un
+> doublon confirmé dans l’écran **Inventaire**. L’application ne supprime
+> définitivement aucun fichier et ne vide jamais les corbeilles. Aucun mot de
+> passe Google ne lui est transmis : la connexion a lieu dans votre navigateur.
 
 ## Démarrer
 
@@ -102,7 +103,9 @@ L’écran **Inventaire** enchaîne les deux temps :
 2. un plan de doublons **probables** (même nom normalisé et même taille
    exacte), où l’exemplaire conservé suit la priorité **TeraBox → Shadow
    Drive → Google Drive → MEGA**, puis l’ordre de priorité de vos comptes
-   (de `boitierecup` à `firstboitier1+5`).
+   (de `boitierecup` à `firstboitier1+5`). Les fichiers **Telegram** sont
+   exclus du plan : ce fournisseur n’a pas de corbeille, rien n’y serait mis
+   ni conservé à la place d’ailleurs.
 
 Avant de supprimer quoi que ce soit, deux boutons exportent ce plan dans un
 document à relire chez vous : **Plan lisible (HTML)** — groupes « À GARDER » /
@@ -567,6 +570,60 @@ Il ne s’applique pas à un usage personnel : chaque compte ajouté est une
 autorisation que **vous** donnez, pas un nouvel utilisateur de l’application.
 Vous en restez l’unique utilisateur, quel que soit le nombre de vos comptes.
 
+## Telegram — compte personnel (MTProto)
+
+Telegram est le cinquième fournisseur, connecté avec **votre compte
+personnel** (pas un bot). L’application parle MTProto via la bibliothèque
+GramJS : c’est la voie qui autorise des fichiers de **200 Mo à 1,5 Go**
+(film en haute qualité), envoyés et récupérés **par morceaux** — un fichier
+de 1,5 Go ne passe jamais en mémoire.
+
+**Connexion (écran Clouds → Connecter Telegram).** Deux identifiants sont
+demandés une seule fois : ouvrez `my.telegram.org` → *API development tools*,
+créez une application, et recopiez l’**API ID** et l’**API Hash**. Entrez
+votre numéro au format international : Telegram envoie un code (SMS ou
+l’application), puis un mot de passe à deux facteurs si votre compte en a un.
+API ID, API Hash et session restent chiffrés par Windows, dans
+`telegram-accounts.enc`, comme les autres comptes — jamais affichés après
+saisie. En reconnexion, seul le numéro est redemandé. Variables
+`TELEGRAM_API_ID` / `TELEGRAM_API_HASH` : si présentes, les champs API
+disparaissent de la fenêtre.
+
+**Où vont les fichiers.** Telegram n’a pas d’arborescence native : à la
+connexion, l’application crée (ou retrouve) un **canal privé** nommé
+`BOITIER CLOUD MANAGER`, visible uniquement de vous dans Telegram. Chaque
+fichier y est un message ; son **dossier est le texte du message (caption)**.
+L’arborescence série → saison → épisode est donc reconstruite à la lecture :
+`Serie/Saison 1/E01.mkv` existe comme chemin, affiché et téléchargeable
+comme sur n’importe quel autre cloud. Vous pouvez aussi ouvrir ce canal dans
+Telegram pour voir vos fichiers.
+
+**Envois.** Deux boutons dans la barre de l’explorateur (compte Telegram,
+dossier ouvert) : **Fichiers → Telegram** (fichiers choisis, envoyés dans le
+dossier courant) et **Dossier → Telegram** (l’arborescence complète part telle
+quelle : le dossier choisi devient un dossier distant). Progression visible
+dans les bulles d’envoi ; au-delà de **2 Go** (limite Telegram gratuite), le
+fichier est ignoré et compté dans le bilan plutôt que d’échouer.
+
+**Téléchargements.** La file unifiée s’applique à Telegram comme aux autres :
+progression, débit, **pause et reprise à l’octet exact** (le flux repart là où
+il s’est arrêté), annulation, dossier entier avec plan et arborescence
+conservée. Un fichier servi par le CDN de Telegram (rare sur un canal privé)
+échoue avec un message explicite au lieu d’un code brut.
+
+**Aucune suppression.** Telegram n’a **pas de corbeille** : toute suppression
+y serait définitive. L’application n’expose donc aucune suppression pour ce
+compte — ni corbeille, ni nettoyage — et les fichiers Telegram sont **exclus
+du plan de doublons** de l’écran Inventaire. Déconnecter un compte Telegram
+efface seulement la session locale ; le canal et ses fichiers restent
+intacts sur Telegram.
+
+**Limites assumées.** Index local borné à 20 000 fichiers (au-delà, l’écran
+le dit plutôt que d’inventorier incomplet) ; aucun quota publié par Telegram
+(la mesure affichée est la somme locale des fichiers indexés) ; la vitesse
+dépend de Telegram comme pour tout autre cloud — la file affiche le débit réel
+pour juger sur pièces.
+
 ## Vérification
 
 ```bash
@@ -952,9 +1009,9 @@ Pour publier une version : mettre à jour `version` dans `package.json`, puis
 | Écran | Contenu |
 | --- | --- |
 | **Accueil** | Sans compte : présentation et invitation à connecter. Avec : occupation, transferts en cours, derniers fichiers, favoris |
-| **Clouds** | Comptes connectés — Google, MEGA, Shadow Drive et TeraBox : quota réel, état, renommage, déconnexion ; connexion d’un nouveau compte |
+| **Clouds** | Comptes connectés — Google, MEGA, Shadow Drive, TeraBox et Telegram : quota réel, état, renommage, déconnexion ; connexion d’un nouveau compte |
 | **Tous les fichiers** | Explorateur navigable, quel que soit le fournisseur : fil d’Ariane, retour, recherche, tri, filtres par type, sélection multiple ; dossiers Google Drive chargés à la demande ; sous-vue **Partagés avec moi** (ce que d’autres ont partagé avec le compte, indépendamment de vos dossiers) |
-| **Téléchargements** | File unifiée : progression, débit, pause/reprise, annulation ; transferts des quatre fournisseurs réellement écrits sur le disque, y compris **un dossier entier** (arborescence conservée) |
+| **Téléchargements** | File unifiée : progression, débit, pause/reprise, annulation ; transferts des cinq fournisseurs réellement écrits sur le disque, y compris **un dossier entier** (arborescence conservée) |
 | **Favoris** | Collection multi-comptes, recherche, répartition par type |
 | **Récents** | Flux transversal des derniers fichiers **modifiés** (7 / 30 / 90 jours), filtre par nom, téléchargement direct ; la limite de l’API — Google ne transmet pas la date d’ouverture — est écrite sur l’écran |
 | **Stockage** | Espace **total** du compte (Drive + Gmail + Photos) et répartition mesurée par type de fichier ; ce qui n’est pas mesurable est annoncé comme tel, jamais estimé |
@@ -978,7 +1035,8 @@ documents Docs, Sheets et Slides sont exportés, les autres types Google natifs 
 annonce un plan partiel plutôt que de bloquer la fenêtre.
 
 **Exporter l’inventaire.** L’écran **Inventaire** parcourt récursivement les
-comptes connectés que vous cochez (Google Drive, MEGA, Shadow Drive, TeraBox),
+comptes connectés que vous cochez (Google Drive, MEGA, Shadow Drive, TeraBox,
+Telegram),
 en réutilisant leurs sessions déjà ouvertes. Chaque ligne donne le cloud, le
 compte, le chemin complet, le nom, le type, la taille et la date de
 modification. Un dossier illisible devient une ligne d’erreur et le parcours
@@ -1056,7 +1114,7 @@ conteneur (fenêtre + coffre chiffré + écriture disque).
 ### Ajouter un fournisseur plus tard
 
 L’architecture multi-fournisseurs est utilisée par Google Drive, MEGA, Shadow
-Drive et TeraBox. Ajouter un autre fournisseur revient à :
+Drive, TeraBox et Telegram. Ajouter un autre fournisseur revient à :
 
 1. déclarer son entrée dans `PROVIDERS` (`src/data/catalog.ts`) ;
 2. écrire un module dans `desktop/<fournisseur>/` qui produit les mêmes formes
@@ -1076,4 +1134,6 @@ fournisseur ne communique pas la nature des fichiers (cas de MEGA), l’écran
 affiche son quota réel et dit pourquoi le détail manque, au lieu de huit lignes à
 0 o.
 
-Shadow Drive et TeraBox sont désormais intégrés ; l’accès TeraBox reste provisoire et non officiel.
+Shadow Drive, TeraBox et Telegram sont désormais intégrés ; l’accès TeraBox
+reste provisoire et non officiel, et Telegram repose sur un compte personnel
+(MTProto) sans corbeille.

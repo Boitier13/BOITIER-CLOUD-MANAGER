@@ -28,6 +28,54 @@ const CODES_MEGA: { motif: RegExp; message: string }[] = [
   { motif: /ENOENT|\(-9\)/, message: 'Élément introuvable dans ce compte : il a peut-être été déplacé ou supprimé.' },
 ];
 
+/** Erreurs Telegram (MTProto / GramJS), écrites en clair par la couche RPC. */
+const CODES_TELEGRAM: { motif: RegExp; message: string }[] = [
+  {
+    motif: /PHONE_CODE_INVALID|PHONE_CODE_EMPTY/,
+    message: 'Code de connexion incorrect : vérifiez les chiffres reçus sur Telegram.',
+  },
+  {
+    motif: /PHONE_CODE_EXPIRED/,
+    message: 'Code expiré : demandez-en un nouveau depuis la fenêtre de connexion.',
+  },
+  {
+    motif: /SESSION_PASSWORD_NEEDED/,
+    message: 'Ce compte exige un mot de passe à deux facteurs.',
+  },
+  {
+    motif: /PASSWORD_HASH_INVALID/,
+    message: 'Mot de passe à deux facteurs incorrect.',
+  },
+  {
+    motif: /PHONE_NUMBER_INVALID|PHONE_NUMBER_BANNED/,
+    message: 'Numéro de téléphone invalide pour Telegram.',
+  },
+  {
+    motif: /CDN Not supported|son CDN/,
+    message: 'Telegram sert ce fichier par son CDN : transfert non pris en charge pour l’instant.',
+  },
+  {
+    motif: /API_ID_INVALID|API_HASH_INVALID/,
+    message: 'API ID ou API Hash refusés : vérifiez les valeurs de my.telegram.org.',
+  },
+  {
+    motif: /AUTH_KEY_UNREGISTERED|SESSION_REVOKED|SESSION_EXPIRED/,
+    message: 'Session Telegram expirée : reconnectez ce compte.',
+  },
+  {
+    motif: /USER_DEACTIVATED|USER_DEACTIVATED_BAN/,
+    message: 'Compte Telegram désactivé ou banni : impossible de le lire.',
+  },
+  {
+    motif: /CHANNEL_PRIVATE|CHAT_ID_INVALID|CHAT_NOT_FOUND/,
+    message: 'Canal de stockage introuvable : reconnectez ce compte Telegram.',
+  },
+  {
+    motif: /FILE_REFERENCE_EXPIRED|FILEREF_UPGRADE_NEEDED/,
+    message: 'Référence de fichier expirée côté Telegram : réessayez, la lecture se resynchronise.',
+  },
+];
+
 /** Erreurs réseau, reconnaissables à leur formulation. */
 const RESEAU = /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|network|offline|internet/i;
 
@@ -46,7 +94,15 @@ export function messageLisible(cause: unknown): string {
     texte = texte.replace(PREFIXE_IPC, '').replace(PREFIXE_ERREUR, '');
   }
 
+  // Le délai de Telegram est porté par le code lui-même : on le restitue.
+  const flood = /FLOOD_WAIT_(\d+)/.exec(texte);
+  if (flood) {
+    return `Telegram impose d’attendre ${flood[1]} s avant de réessayer.`;
+  }
   for (const { motif, message } of CODES_MEGA) {
+    if (motif.test(texte)) return message;
+  }
+  for (const { motif, message } of CODES_TELEGRAM) {
     if (motif.test(texte)) return message;
   }
   if (RESEAU.test(texte)) {

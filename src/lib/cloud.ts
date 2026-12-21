@@ -21,6 +21,8 @@ import {
   type MegaUploadEvent,
   type RemoteFileTrashRequest,
   type RemoteFileTrashResult,
+  type TelegramUploadEvent,
+  type TelegramUploadResult,
 } from './bridge';
 
 /**
@@ -37,7 +39,7 @@ const fournisseurs = new Map<string, ProviderId>();
 export function registerAccountProviders(accounts: Account[]): void {
   fournisseurs.clear();
   for (const account of accounts) {
-    const identifiant = account.provider === 'mega' ? (account.megaId ?? account.id) : account.provider === 'shadow' ? (account.shadowId ?? account.id) : account.provider === 'terabox' ? (account.teraboxId ?? account.id) : (account.googleId ?? account.id);
+    const identifiant = account.provider === 'mega' ? (account.megaId ?? account.id) : account.provider === 'shadow' ? (account.shadowId ?? account.id) : account.provider === 'terabox' ? (account.teraboxId ?? account.id) : account.provider === 'telegram' ? (account.telegramId ?? account.id) : (account.googleId ?? account.id);
     fournisseurs.set(identifiant, account.provider);
     fournisseurs.set(account.id, account.provider);
   }
@@ -48,7 +50,15 @@ export function providerOf(accountId: string): ProviderId {
   const connu = fournisseurs.get(accountId);
   if (connu) return connu;
   // Repli : les identifiants d'application MEGA commencent par « mega ».
-  return accountId.startsWith('mega') ? 'mega' : accountId.startsWith('shadow') ? 'shadow' : accountId.startsWith('terabox') ? 'terabox' : 'gdrive';
+  return accountId.startsWith('mega')
+    ? 'mega'
+    : accountId.startsWith('shadow')
+      ? 'shadow'
+      : accountId.startsWith('terabox')
+        ? 'terabox'
+        : accountId.startsWith('telegram')
+          ? 'telegram'
+          : 'gdrive';
 }
 
 /** Vrai si le pont MEGA est disponible (application Windows). */
@@ -73,6 +83,10 @@ export async function listFolder(accountId: string, folderId: string): Promise<G
     // « root » est l'alias racine de Google ; MEGA désigne sa racine par vide.
     return bridge.mega.list(accountId, folderId === 'root' ? '' : folderId);
   }
+  if (providerOf(accountId) === 'telegram') {
+    if (!bridge.telegram) throw new Error('Telegram n’est disponible que dans l’application Windows.');
+    return bridge.telegram.list(accountId, folderId);
+  }
   return bridge.google.list(accountId, folderId);
 }
 
@@ -91,6 +105,10 @@ export async function searchAccount(accountId: string, term: string): Promise<Go
   if (providerOf(accountId) === 'mega') {
     if (!bridge.mega) return [];
     return bridge.mega.search(accountId, term);
+  }
+  if (providerOf(accountId) === 'telegram') {
+    if (!bridge.telegram) throw new Error('Telegram indisponible.');
+    return bridge.telegram.search(accountId, term);
   }
   return bridge.google.search(accountId, term);
 }
@@ -113,6 +131,10 @@ export async function recentAccount(
   if (providerOf(accountId) === 'mega') {
     if (!bridge.mega) return [];
     return bridge.mega.recent(accountId, options?.limit ?? 200);
+  }
+  if (providerOf(accountId) === 'telegram') {
+    if (!bridge.telegram) throw new Error('Telegram indisponible.');
+    return bridge.telegram.recent(accountId, options?.limit);
   }
   return bridge.google.recent(accountId, options);
 }
@@ -150,6 +172,10 @@ export async function planFolder(
     if (!bridge.mega) throw new Error('MEGA n’est disponible que dans l’application Windows.');
     return bridge.mega.plan(accountId, folderId === 'root' ? '' : folderId);
   }
+  if (providerOf(accountId) === 'telegram') {
+    if (!bridge.telegram) throw new Error('Telegram n’est disponible que dans l’application Windows.');
+    return bridge.telegram.plan(accountId, folderId);
+  }
   return bridge.google.plan(accountId, folderId);
 }
 
@@ -170,6 +196,10 @@ export async function inspectAccountFile(accountId: string, fileId: string): Pro
     if (!bridge.mega?.inspect) throw new Error('Vérification MEGA indisponible.');
     return bridge.mega.inspect(accountId, fileId === 'root' ? '' : fileId);
   }
+  if (provider === 'telegram') {
+    if (!bridge.telegram?.inspect) throw new Error('Vérification Telegram indisponible.');
+    return bridge.telegram.inspect(accountId, fileId);
+  }
   if (!bridge.google.inspect) throw new Error('Vérification Google Drive indisponible.');
   return bridge.google.inspect(accountId, fileId);
 }
@@ -186,6 +216,11 @@ export async function trashAccountFile(
   const bridge = getBridge();
   if (!bridge) throw new Error('Le nettoyage demande l’application Windows.');
   const provider = providerOf(request.accountId);
+  if (provider === 'telegram') {
+    // Telegram n'a pas de corbeille : une suppression y serait définitive.
+    // Aucun plan n'en prévoit, mais la porte reste verrouillée ici aussi.
+    throw new Error('Telegram n’a pas de corbeille : aucune suppression possible.');
+  }
   if (provider === 'terabox') {
     if (!bridge.terabox?.trash) throw new Error('Mise à la corbeille TeraBox indisponible.');
     return bridge.terabox.trash(request);
@@ -220,6 +255,10 @@ async function startTransfer(
     if (!bridge.mega) throw new Error('MEGA n’est disponible que dans l’application Windows.');
     return bridge.mega.download(request);
   }
+  if ((request.provider ?? providerOf(request.accountId)) === 'telegram') {
+    if (!bridge.telegram) throw new Error('Telegram n’est disponible que dans l’application Windows.');
+    return bridge.telegram.download(request);
+  }
   return bridge.google.download(request);
 }
 
@@ -229,6 +268,7 @@ async function pauseRaw(provider: ProviderId, id: string): Promise<void> {
   if (provider === 'terabox') return bridge.terabox?.pause(id);
   if (provider === 'shadow') return bridge.shadow?.pause(id);
   if (provider === 'mega') return bridge.mega?.pause(id);
+  if (provider === 'telegram') return bridge.telegram?.pause(id);
   return bridge.google.pause(id);
 }
 
@@ -242,6 +282,7 @@ async function resumeRaw(
   if (provider === 'terabox') return bridge.terabox?.resume(id);
   if (provider === 'shadow') return bridge.shadow?.resume(id);
   if (provider === 'mega') return bridge.mega?.resume(id);
+  if (provider === 'telegram') return bridge.telegram?.resume(id);
   return bridge.google.resume(id, remoteAccount ?? '');
 }
 
@@ -251,6 +292,7 @@ async function cancelRaw(provider: ProviderId, id: string): Promise<void> {
   if (provider === 'terabox') return bridge.terabox?.cancel(id);
   if (provider === 'shadow') return bridge.shadow?.cancel(id);
   if (provider === 'mega') return bridge.mega?.cancel(id);
+  if (provider === 'telegram') return bridge.telegram?.cancel(id);
   return bridge.google.cancel(id);
 }
 
@@ -282,6 +324,33 @@ export async function uploadToMega(
   const bridge = getBridge();
   if (!bridge?.mega) throw new Error('MEGA n’est disponible que dans l’application Windows.');
   return bridge.mega.upload(accountId, folderId);
+}
+
+/** Ouvre la sélection de fichiers, puis téléverse vers Telegram. */
+export async function uploadFilesToTelegram(
+  accountId: string,
+  folderId: string,
+): Promise<TelegramUploadResult> {
+  const bridge = getBridge();
+  if (!bridge?.telegram) throw new Error('Telegram n’est disponible que dans l’application Windows.');
+  return bridge.telegram.uploadFiles(accountId, folderId);
+}
+
+/** Ouvre la sélection de dossier, puis téléverse l'arborescence vers Telegram. */
+export async function uploadFolderToTelegram(
+  accountId: string,
+  folderId: string,
+): Promise<TelegramUploadResult> {
+  const bridge = getBridge();
+  if (!bridge?.telegram) throw new Error('Telegram n’est disponible que dans l’application Windows.');
+  return bridge.telegram.uploadFolder(accountId, folderId);
+}
+
+/** Suit la progression des téléversements Telegram. */
+export function onTelegramUpload(listener: (event: TelegramUploadEvent) => void): () => void {
+  const bridge = getBridge();
+  if (typeof bridge?.telegram?.onUpload !== 'function') return () => undefined;
+  return bridge.telegram.onUpload(listener);
 }
 
 /** Suit la progression des téléversements MEGA. */

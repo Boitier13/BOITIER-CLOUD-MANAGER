@@ -1,0 +1,515 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { TelegramVault } from '../telegram/vault.ts';
+import { TelegramService } from '../telegram/service.ts';
+import {
+  ROOT_FOLDER_ID,
+  decodePathId,
+  fileId,
+  joinDir,
+  messageIdOf,
+  normalizeDir,
+  pathId,
+} from '../telegram/paths.ts';
+import { buildDuplicatePlan } from '../../src/lib/duplicates.ts';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFor(predicate, label, tries = 400) {
+  for (let i = 0; i < tries; i += 1) {
+    if (predicate()) return;
+    await sleep(10);
+  }
+  throw new Error(`échec : ${label}`);
+}
+
+/** Octets déterministes : la taille définit le contenu, pour vérifications exactes. */
+function bytesFor(size) {
+  const buffer = Buffer.alloc(size);
+  for (let i = 0; i < size; i += 1) buffer[i] = i % 251;
+  return buffer;
+}
+
+/* --------------------------------------------------------------------------
+ * Faux client : même contrat que GramSession, sans réseau ni GramJS.
+ * ------------------------------------------------------------------------ */
+
+let messageSeq = 100;
+
+function makeEntry({ name, dir = '', size, date = Date.now(), docId }) {
+  messageSeq += 1;
+  return {
+    messageId: messageSeq,
+    docId: docId ?? String(1000 + messageSeq),
+    docAccessHash: '4242',
+    fileReference: Buffer.alloc(0),
+    dcId: 2,
+    name,
+    dir,
+    size,
+    mimeType: name.endsWith('.mkv') ? 'video/x-matroska' : 'application/octet-stream',
+    date,
+  };
+}
+
+class FakeSession {
+  constructor(apiId, apiHash, session, shared) {
+    this.apiId = apiId;
+    this.apiHash = apiHash;
+    this.sessionString = session;
+    this.shared = shared;
+    this.authorized = Boolean(session);
+    this.calls = { sendCode: 0, history: 0, scans: 0, existing: 0, streamFroms: [] };
+    this.pendingPhone = '';
+    this.gate = null;
+    this.blocked = false;
+    this.closed = false;
+  }
+
+  async open() {
+    if (this.sessionString && !this.authorized) {
+      throw new Error('Session Telegram expirée : reconnectez ce compte.');
+    }
+  }
+
+  async whoAmI() {
+    return {
+      userId: '4242',
+      name: 'Alice Test',
+      phone: this.pendingPhone || '+2250700000000',
+      username: 'alice',
+    };
+  }
+
+  async sendCode(phone) {
+    this.calls.sendCode += 1;
+    this.pendingPhone = phone;
+  }
+
+  async submitCode(code) {
+    if (code === '00000') {
+      const error = new Error('PHONE_CODE_INVALID');
+      error.errorMessage = 'PHONE_CODE_INVALID';
+      throw error;
+    }
+    if (code === '11111') return 'password';
+    this.authorized = true;
+    return 'ok';
+  }
+
+  async checkPassword(password) {
+    if (password !== 'secret-2fa') throw new Error('PASSWORD_HASH_INVALID');
+    this.authorized = true;
+    return 'ok';
+  }
+
+  async finalize() {
+    this.shared.sessionCount = (this.shared.sessionCount ?? 0) + 1;
+    this.sessionString = `fake-session-${this.shared.sessionCount}`;
+    return { identity: await this.whoAmI(), session: this.sessionString };
+  }
+
+  async ensureStorage(title, existing) {
+    if (existing) {
+      this.calls.existing += 1;
+      return existing;
+    }
+    this.calls.scans += 1;
+    if (!this.shared.storage) {
+      this.shared.storage = { channelId: '777', accessHash: '999', title };
+    }
+    return this.shared.storage;
+  }
+
+  async history(_storage, limit) {
+    this.calls.history += 1;
+    const all = this.shared.messages;
+    const entries = all.slice(0, limit);
+    return { entries, truncated: all.length > limit };
+  }
+
+  async getMessage(_storage, messageId) {
+    return this.shared.messages.find((entry) => entry.messageId === messageId) ?? null;
+  }
+
+  async sendFile(_storage, dir, name, localPath, size, onProgress) {
+    const content = await readFile(localPath);
+    assert.equal(content.length, size, 'la taille annoncée doit correspondre au fichier lu');
+    onProgress(Math.floor(size / 2));
+    onProgress(size);
+    const entry = makeEntry({ name, dir, size });
+    this.shared.messages.push(entry);
+    return entry;
+  }
+
+  armGate(at) {
+    let release;
+    const promise = new Promise((resolve) => {
+      release = resolve;
+    });
+    this.gate = { at, released: false, promise };
+    this.blocked = false;
+    return {
+      release: () => {
+        this.gate.released = true;
+        release();
+      },
+    };
+  }
+
+  async openStream(entry, from, signal) {
+    this.calls.streamFroms.push(from);
+    if (entry.docId === '9999') {
+      throw new Error(
+        'Telegram sert ce fichier par son CDN : transfert non pris en charge pour l’instant.',
+      );
+    }
+    const bytes = bytesFor(entry.size);
+    let offset = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+    const gate = this.gate;
+    const arret = (controller) => {
+      // Même signature qu'un fetch interrompu : le gestionnaire distingue
+      // une pause (reprise possible) d'un échec réseau.
+      const erreur = new Error('The operation was aborted');
+      erreur.name = 'AbortError';
+      controller.error(erreur);
+    };
+    return new ReadableStream({
+      pull: async (controller) => {
+        if (signal.aborted) {
+          arret(controller);
+          return;
+        }
+        if (gate && !gate.released && offset >= gate.at) {
+          this.blocked = true;
+          await gate.promise;
+        }
+        if (signal.aborted) {
+          arret(controller);
+          return;
+        }
+        if (offset >= bytes.length) {
+          controller.close();
+          return;
+        }
+        const chunk = bytes.subarray(offset, Math.min(offset + 256, bytes.length));
+        offset += chunk.length;
+        controller.enqueue(new Uint8Array(chunk));
+        await sleep(1);
+      },
+    });
+  }
+
+  async close() {
+    this.closed = true;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Scénario
+ * ------------------------------------------------------------------------ */
+
+const dir = await mkdtemp(join(tmpdir(), 'telegram-test-'));
+// Chiffrement factice : le test vérifie le passage par `protect`, pas DPAPI.
+const protect = (plain) => Buffer.from(plain, 'utf8').map((byte) => byte ^ 0x5a);
+const unprotect = (cipher) => Buffer.from(cipher).map((byte) => byte ^ 0x5a).toString('utf8');
+
+// Chemins et identifiants (pur).
+assert.equal(normalizeDir('  ../..//Serie\\Saison 1/ '), 'Serie/Saison 1');
+assert.equal(normalizeDir('a/../b'), 'a/b');
+assert.equal(joinDir('Serie', 'Saison 1'), 'Serie/Saison 1');
+assert.equal(decodePathId(pathId('Serie/Saison 1')), 'Serie/Saison 1');
+assert.equal(decodePathId(ROOT_FOLDER_ID), '');
+assert.throws(() => decodePathId('autre_prefixe'), /invalide/);
+assert.throws(() => decodePathId('tg_..'), /invalide/);
+assert.equal(messageIdOf(fileId(1234)), 1234);
+assert.throws(() => messageIdOf('tgf_abc'), /invalide/);
+assert.throws(() => fileId(-1), /invalide/);
+
+const shared = { messages: [], storage: null };
+const made = [];
+const factory = (apiId, apiHash, session) => {
+  const instance = new FakeSession(apiId, apiHash, session, shared);
+  made.push(instance);
+  return instance;
+};
+const uploads = [];
+const downloads = [];
+const options = () => ({
+  factory,
+  emitUpload: (event) => uploads.push(event),
+  emitDownload: (event) => downloads.push(event),
+  fallbackDir: async () => dir,
+});
+
+const vault = new TelegramVault(dir, protect, unprotect);
+const service = new TelegramService(vault, options());
+
+// Saisies refusées avant tout envoi de code.
+await assert.rejects(
+  service.beginLogin(undefined, undefined, '+225 07 00 00 00 00'),
+  /my\.telegram\.org/,
+);
+await assert.rejects(service.beginLogin('123', 'a'.repeat(32), 'abc'), /Numéro de téléphone/);
+
+// Connexion en trois temps : code erroné, 2FA, succès.
+assert.deepEqual(await service.beginLogin('123', 'a'.repeat(32), '+225 07 00 00 00 00'), {
+  step: 'code',
+});
+await assert.rejects(service.submitCode('00000'), /PHONE_CODE_INVALID/);
+assert.deepEqual(await service.submitCode('11111'), { step: 'password' });
+await assert.rejects(service.submitPassword('mauvais'), /PASSWORD_HASH_INVALID/);
+const connexion = await service.submitPassword('secret-2fa');
+assert.equal(connexion.step, 'ok');
+assert.equal(connexion.account.accountId, 'telegram-4242');
+assert.equal(connexion.account.phone, '+2250700000000');
+
+// Le coffre est chiffré : ni session, ni API Hash en clair.
+const comptes = await service.accounts();
+assert.equal(comptes.length, 1);
+assert.equal(JSON.stringify(comptes).includes('fake-session'), false);
+assert.equal(JSON.stringify(comptes).includes('a'.repeat(32)), false);
+const coffre = await readFile(join(dir, 'telegram-accounts.enc'));
+assert.equal(coffre.includes(Buffer.from('fake-session')), false);
+assert.equal(coffre.includes(Buffer.from('a'.repeat(32))), false);
+
+// Reprise de session : un second service lit le même coffre.
+const restauree = new TelegramService(new TelegramVault(dir, protect, unprotect), options());
+assert.equal((await restauree.accounts()).length, 1);
+
+// Bibliothèque : un film à la racine, une série à deux saisons.
+const film = makeEntry({ name: 'film-1.mkv', dir: '', size: 1000, date: Date.now() - 5000 });
+const e01s1 = makeEntry({ name: 'E01.mkv', dir: 'Serie/Saison 1', size: 2000, date: Date.now() - 4000 });
+const e02s1 = makeEntry({ name: 'E02.mkv', dir: 'Serie/Saison 1', size: 3000, date: Date.now() - 3000 });
+const e01s2 = makeEntry({ name: 'E01.mkv', dir: 'Serie/Saison 2', size: 4000, date: Date.now() - 2000 });
+const cdn = makeEntry({ name: 'cdn-film.mkv', dir: 'Serie', size: 512, docId: '9999' });
+shared.messages.push(film, e01s1, e02s1, e01s2, cdn);
+const compte = 'telegram-4242';
+
+// Index unique pour plusieurs lectures. La session du service restauré est
+// créée au premier accès : on la capture pour piloter la suite du test.
+const racine = await restauree.list(compte, ROOT_FOLDER_ID);
+const scanneur = made.at(-1);
+assert.deepEqual(racine.map((f) => `${f.kind}:${f.name}`).sort(), [
+  'file:film-1.mkv',
+  'folder:Serie',
+]);
+const serie = await restauree.list(compte, pathId('Serie'));
+assert.deepEqual(serie.map((f) => f.name).sort(), ['Saison 1', 'Saison 2', 'cdn-film.mkv']);
+const saison1 = await restauree.list(compte, pathId('Serie/Saison 1'));
+assert.deepEqual(saison1.map((f) => f.name), ['E01.mkv', 'E02.mkv']);
+assert.equal(scanneur.calls.history, 1, 'un seul scan pour plusieurs listages');
+await restauree.list(compte, ROOT_FOLDER_ID);
+assert.equal(scanneur.calls.history, 1, 'le cache évite un second scan');
+
+// Recherche, récents, localisation, plan, inspection.
+const trouves = await restauree.search(compte, 'e01');
+assert.equal(trouves.length, 2);
+const recents = await restauree.recent(compte, 3);
+assert.deepEqual(recents.map((f) => f.name), ['cdn-film.mkv', 'E01.mkv', 'E02.mkv']);
+const trail = await restauree.locate(compte, fileId(e01s1.messageId));
+assert.deepEqual(trail.map((s) => s.name), ['Serie', 'Saison 1']);
+assert.deepEqual(trail.map((s) => s.id), [pathId('Serie'), pathId('Serie/Saison 1')]);
+const plan = await restauree.plan(compte, ROOT_FOLDER_ID);
+assert.deepEqual(
+  plan.files.map((f) => f.path).sort(),
+  ['Serie/Saison 1/E01.mkv', 'Serie/Saison 1/E02.mkv', 'Serie/Saison 2/E01.mkv', 'Serie/cdn-film.mkv', 'film-1.mkv'],
+);
+assert.deepEqual(plan.folders.sort(), ['Serie', 'Serie/Saison 1', 'Serie/Saison 2']);
+assert.equal(plan.totalBytes, 1000 + 2000 + 3000 + 4000 + 512);
+const relu = await restauree.inspect(compte, fileId(e02s1.messageId));
+assert.equal(relu.name, 'E02.mkv');
+assert.equal(relu.size, 3000);
+
+// Usage : mesure locale, aucun quota annoncé.
+const mesure = await restauree.usage(compte);
+assert.equal(mesure.quotaBytes, 0);
+assert.equal(mesure.usedBytes, 1000 + 2000 + 3000 + 4000 + 512);
+assert.equal(scanneur.calls.history, 2, 'le rafraîchissement rescanne le canal');
+
+// Envoi de fichiers choisis (caption = dossier courant).
+const envoiDir = await mkdtemp(join(tmpdir(), 'tg-envoi-'));
+const fichierA = join(envoiDir, 'bonus.mkv');
+await writeFile(fichierA, Buffer.alloc(64, 7));
+const resultatA = await restauree.uploadFiles(compte, pathId('Serie/Saison 2'), [fichierA]);
+assert.deepEqual(
+  { sent: resultatA.sent, failed: resultatA.failed, skipped: resultatA.skipped },
+  { sent: 1, failed: 0, skipped: 0 },
+);
+assert.ok(uploads.some((e) => e.status === 'done' && e.name === 'bonus.mkv'));
+const dansSaison2 = await restauree.list(compte, pathId('Serie/Saison 2'));
+assert.deepEqual(dansSaison2.map((f) => f.name).sort(), ['E01.mkv', 'bonus.mkv']);
+
+// Envoi d'un dossier : l'arborescence série/saison/épisode part telle quelle.
+const arbo = join(envoiDir, 'NouvelleSerie');
+await mkdir(join(arbo, 'Saison 1'), { recursive: true });
+await writeFile(join(arbo, 'Saison 1', 'E01.mkv'), Buffer.alloc(32, 1));
+await writeFile(join(arbo, 'Saison 1', 'E02.mkv'), Buffer.alloc(32, 2));
+await writeFile(join(arbo, 'README.txt'), 'notes');
+const resultatB = await restauree.uploadFolder(compte, ROOT_FOLDER_ID, arbo);
+assert.equal(resultatB.sent, 3);
+assert.equal(resultatB.failed, 0);
+const nouvelle = await restauree.list(compte, pathId('NouvelleSerie/Saison 1'));
+assert.deepEqual(nouvelle.map((f) => f.name), ['E01.mkv', 'E02.mkv']);
+
+// Limite de taille : un fichier au-dessus du plafond est ignoré, pas envoyé.
+const petitService = new TelegramService(new TelegramVault(dir, protect, unprotect), {
+  ...options(),
+  maxUploadBytes: 4,
+});
+const gros = join(envoiDir, 'gros.mkv');
+await writeFile(gros, Buffer.alloc(32, 9));
+const resultatC = await petitService.uploadFiles(compte, ROOT_FOLDER_ID, [gros]);
+assert.deepEqual(
+  { sent: resultatC.sent, skipped: resultatC.skipped },
+  { sent: 0, skipped: 1 },
+);
+
+// Téléchargement simple : le fichier arrive intact sous Téléchargements/Telegram.
+const session = scanneur;
+await restauree.download({
+  id: 'dl-2',
+  accountId: compte,
+  fileId: fileId(film.messageId),
+  name: 'film-1.mkv',
+  size: 1000,
+  subPath: 'Telegram/Film',
+});
+await waitFor(() => downloads.some((e) => e.id === 'dl-2' && e.status === 'done'), 'fin dl-2');
+const reluSimple = await readFile(join(dir, 'Telegram', 'Film', 'film-1.mkv'));
+assert.deepEqual([...reluSimple], [...bytesFor(1000)]);
+
+// Reprise réelle : le flux se bloque à 1024 o, on met en pause, puis on reprend.
+const grosFilm = makeEntry({ name: 'film-pause.mkv', dir: '', size: 4096 });
+shared.messages.push(grosFilm);
+const gate = session.armGate(1024);
+await restauree.download({
+  id: 'dl-reprise',
+  accountId: compte,
+  fileId: fileId(grosFilm.messageId),
+  name: 'film-pause.mkv',
+  size: 4096,
+  subPath: 'Telegram/Film',
+});
+await waitFor(() => session.blocked, 'flux bloqué à 1024 o');
+assert.equal(session.calls.streamFroms.at(-1), 0, 'premier appel à partir de zéro');
+restauree.pause('dl-reprise');
+gate.release();
+await waitFor(
+  () => downloads.some((e) => e.id === 'dl-reprise' && e.status === 'paused'),
+  'pause annoncée',
+);
+const repris = await restauree.resume('dl-reprise');
+assert.equal(repris, true);
+await waitFor(
+  () => downloads.some((e) => e.id === 'dl-reprise' && e.status === 'done'),
+  'reprise terminée',
+);
+assert.equal(session.calls.streamFroms.at(-1), 1024, 'la reprise repart à l’octet 1024');
+const reluDisque = await readFile(join(dir, 'Telegram', 'Film', 'film-pause.mkv'));
+assert.equal(reluDisque.length, 4096);
+for (let i = 0; i < 4096; i += 1) {
+  if (reluDisque[i] !== i % 251) throw new Error(`octet ${i} corrompu après reprise`);
+}
+
+// Fichier servi par le CDN : échec lisible, pas un crash.
+await restauree.download({
+  id: 'dl-cdn',
+  accountId: compte,
+  fileId: fileId(cdn.messageId),
+  name: 'cdn-film.mkv',
+  size: 512,
+  subPath: 'Telegram/Film',
+});
+await waitFor(() => downloads.some((e) => e.id === 'dl-cdn' && e.status === 'error'), 'erreur CDN');
+const echecCdn = downloads.find((e) => e.id === 'dl-cdn' && e.status === 'error');
+assert.match(String(echecCdn.message ?? ''), /CDN/);
+
+// Reconnexion : les identifiants API viennent du coffre, le canal est réutilisé.
+const reconnexion = await service.beginLogin(undefined, undefined, undefined, compte);
+assert.deepEqual(reconnexion, { step: 'code' });
+const sessionReconnexion = made.at(-1);
+const reconnecte = await service.submitCode('12345');
+assert.equal(reconnecte.step, 'ok');
+assert.equal(sessionReconnexion.calls.existing, 1, 'le canal déjà créé est réutilisé');
+assert.equal((await service.accounts()).length, 1);
+
+// Un autre compte attendu : refus avant d’écraser quoi que ce soit.
+const autre = await service.beginLogin(
+  '123',
+  'a'.repeat(32),
+  '+225 07 00 00 00 01',
+  'telegram-9999',
+);
+assert.deepEqual(autre, { step: 'code' });
+await assert.rejects(service.submitCode('12345'), /ne correspond pas/);
+assert.equal((await service.accounts())[0].accountId, 'telegram-4242');
+
+// Annulation : l'état intermédiaire disparaît, le code suivant est refusé.
+await service.beginLogin(undefined, undefined, undefined, compte);
+await service.cancelLogin();
+await assert.rejects(service.submitCode('12345'), /expiré/);
+
+// Plafond d'index : au-delà, l'inventaire s'arrête au lieu de mentir.
+const borne = new TelegramService(new TelegramVault(dir, protect, unprotect), {
+  ...options(),
+  maxMessages: 2,
+});
+await assert.rejects(borne.list(compte, ROOT_FOLDER_ID), /trop volumineux/);
+
+// Pas de corbeille, et hors plan de doublons : aucune suppression proposée.
+assert.equal('trash' in restauree, false);
+const entree = (provider, remoteId) => ({
+  provider,
+  providerName: provider,
+  accountName: 'Compte',
+  accountEmail: 'compte@test.ci',
+  remoteId,
+  remoteAccountId: `acc-${provider}`,
+  path: '/film-1.mkv',
+  parentPath: '/',
+  name: 'film-1.mkv',
+  kind: 'file',
+  size: 1000,
+  modified: '',
+  mimeType: 'video/x-matroska',
+  status: 'OK',
+  message: '',
+});
+const planTelegramSeul = buildDuplicatePlan([
+  entree('telegram', fileId(film.messageId)),
+  entree('terabox', 'tb_1'),
+]);
+assert.equal(planTelegramSeul.groups.length, 0, 'Telegram n’ouvre aucun groupe de doublons');
+const planAvec = buildDuplicatePlan([
+  entree('telegram', fileId(film.messageId)),
+  entree('terabox', 'tb_1'),
+  entree('gdrive', 'g_1'),
+]);
+assert.equal(planAvec.groups.length, 1, 'les autres fournisseurs restent concernés');
+assert.equal(planAvec.groups[0].candidates.length, 1);
+assert.equal(planAvec.groups[0].keeper.provider, 'terabox');
+
+// Identifiants API fournis par l'environnement : les champs de saisie disparaissent.
+const envService = new TelegramService(new TelegramVault(dir, protect, unprotect), {
+  ...options(),
+  envApiId: '424242',
+  envApiHash: 'env-hash-value-0123456789',
+});
+assert.equal(await envService.apiFromEnvironment(), true);
+assert.equal(await service.apiFromEnvironment(), false);
+assert.deepEqual(await envService.beginLogin(undefined, undefined, '+225 07 00 00 00 02'), {
+  step: 'code',
+});
+await envService.cancelLogin();
+
+// Déconnexion : le compte sort du coffre, la session est fermée.
+await restauree.disconnect(compte);
+assert.equal((await restauree.accounts()).length, 0);
+assert.equal(scanneur.closed, true, 'la connexion MTPROTO est refermée');
+await assert.rejects(restauree.list(compte, ROOT_FOLDER_ID), /reconnectez/);
+
+await rm(dir, { recursive: true, force: true });
+await rm(envoiDir, { recursive: true, force: true });
+console.log('✔ Telegram : connexion, arborescence, envoi, reprise, aucune suppression');

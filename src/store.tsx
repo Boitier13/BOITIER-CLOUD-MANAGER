@@ -208,7 +208,11 @@ function loadState(): AppState {
       parsed.accounts.filter(
         (account): account is Account =>
           !!account &&
-          (account.source === 'google' || account.source === 'mega' || account.source === 'shadow' || account.source === 'terabox') &&
+          (account.source === 'google' ||
+            account.source === 'mega' ||
+            account.source === 'shadow' ||
+            account.source === 'terabox' ||
+            account.source === 'telegram') &&
           !!PROVIDERS[account.provider] &&
           typeof account.id === 'string',
       ),
