@@ -21,12 +21,23 @@ export function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = `modal-${title.replace(/\s+/g, '-').toLowerCase()}`;
+  // `onClose` change d'identité à chaque rendu du dialogue (fonction
+  // définie dans le composant parent) : on la lit au moment du clavier
+  // sans faire de ce rappel une dépendance de l'effet.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
+  // Focalisation au **montage** uniquement. Avec `onClose` en dépendance,
+  // chaque frappe dans un champ (rendu → nouvel `onClose` → nouvel effet)
+  // volait le focus30 ms plus tard vers le premier champ : dans la
+  // connexion Telegram, les chiffres du numéro atterrissaient dans l'API ID.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -40,7 +51,7 @@ export function Modal({
       document.removeEventListener('keydown', onKeyDown);
       window.clearTimeout(timer);
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

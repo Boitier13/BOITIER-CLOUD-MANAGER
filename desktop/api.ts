@@ -211,7 +211,17 @@ export function registerIpc(
     channel: string,
     fn: (...args: never[]) => Promise<T> | T,
   ): void => {
-    ipcMain.handle(channel, async (_event, ...args) => fn(...(args as never[])));
+    ipcMain.handle(channel, async (_event, ...args) => {
+      try {
+        return await fn(...(args as never[]));
+      } catch (cause) {
+        // Trace brute avant remontée : c'est la seule ligne qui permet de
+        // traduire plus tard une erreur que `messageLisible` ne connaît pas
+        // (elle est visible dans le journal de l'application).
+        log(`ipc ${channel} · ${cause instanceof Error ? cause.message : String(cause)}`);
+        throw cause;
+      }
+    });
   };
 
   const guarded = <T>(id: string, launch: () => Promise<T>, pause: () => Promise<void> | void): Promise<T> =>

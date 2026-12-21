@@ -119,6 +119,9 @@ export class GramSession implements TelegramSession {
     if (!this.phone || !this.phoneCodeHash) {
       throw new Error('La demande de code a expiré : recommencez la connexion.');
     }
+    // Saisie du code longue : la socket MTProto peut avoir été coupée entre
+    // l'envoi et la validation. `connect()` est idempotent.
+    if (!this.client.connected) await this.client.connect();
     try {
       const result = await this.client.invoke(
         new Api.auth.SignIn({
@@ -140,6 +143,7 @@ export class GramSession implements TelegramSession {
   }
 
   async checkPassword(password: string): Promise<'ok'> {
+    if (!this.client.connected) await this.client.connect();
     const challenge = await this.client.invoke(new Api.account.GetPassword());
     const proof = await computeCheck(challenge, password);
     await this.client.invoke(new Api.auth.CheckPassword({ password: proof }));
