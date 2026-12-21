@@ -175,8 +175,11 @@ export class GramSession implements TelegramSession {
         };
       }
     }
+    // `about` est obligatoire dans le schéma TL (`title:string about:string`,
+    // sans flag) : sans lui, GramJS sérialise `undefined` et plante sur
+    // `undefined.constructor` — le canal n'était jamais créé (correctif 0.27.3).
     const created = await this.client.invoke(
-      new Api.channels.CreateChannel({ title, broadcast: true }),
+      new Api.channels.CreateChannel({ title, broadcast: true, about: '' }),
     );
     if (!('chats' in created)) throw new Error('Création du canal Telegram impossible.');
     const channel = created.chats.find((chat): chat is Api.Channel => chat instanceof Api.Channel);

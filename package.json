@@ -1,7 +1,7 @@
 {
   "name": "boitier-cloud-manager",
   "private": true,
-  "version": "0.27.2",
+  "version": "0.27.3",
   "description": "BOITIER CLOUD MANAGER — gestionnaire local multi-cloud (Google Drive, MEGA, Shadow Drive et TeraBox)",
   "type": "module",
   "scripts": {
