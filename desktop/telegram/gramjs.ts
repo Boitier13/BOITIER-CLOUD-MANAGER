@@ -16,10 +16,13 @@ import type {
   TelegramChannelChoice,
   TelegramEntry,
   TelegramIdentity,
+  TelegramPart,
   TelegramSession,
   TelegramStorage,
 } from './reader.ts';
-import { dirFromCaption, extFromMime } from './paths.ts';
+import { dirFromCaption, extFromMime, nomFichier } from './paths.ts';
+import { estLectureLibre, lireEnTeteTDrive, projeterTDrive } from './tdrive.ts';
+import type { CorpsDocument, LigneCanal } from './tdrive.ts';
 
 /** Part de 512 Ko : maximum accepté par upload.getFile. */
 const PART_SIZE = 512 * 1024;
@@ -47,8 +50,8 @@ function dateToMs(raw: unknown): number {
   return seconds > 1e12 ? seconds : Math.round(seconds * 1000);
 }
 
-/** Un message document devient une entrée ; le reste du canal est ignoré. */
-function entryFromMessage(msg: Api.Message): TelegramEntry | null {
+/** Corps document d'un message ; null pour tout le reste du canal. */
+function corpsDe(msg: Api.Message): CorpsDocument | null {
   const media = msg.media;
   if (!(media instanceof Api.MessageMediaDocument)) return null;
   const doc = media.document;
@@ -56,20 +59,32 @@ function entryFromMessage(msg: Api.Message): TelegramEntry | null {
   const attribute = doc.attributes.find(
     (a): a is Api.DocumentAttributeFilename => a instanceof Api.DocumentAttributeFilename,
   );
-  const fallback = `fichier-${msg.id}${extFromMime(doc.mimeType ?? '')}`;
-  const brut = (attribute?.fileName ?? '').trim() || fallback;
-  // Un anti-slash dans un nom casserait l'arborescence reconstruite à la lecture.
-  const name = brut.replace(/[\\/]/g, '_').slice(0, 255);
   return {
-    messageId: msg.id,
     docId: String(doc.id),
-    docAccessHash: String(doc.accessHash),
+    accessHash: String(doc.accessHash),
     fileReference: Buffer.from(doc.fileReference ?? []),
     dcId: Number(doc.dcId) || 2,
-    name,
-    dir: dirFromCaption(msg.message),
     size: toNumber(doc.size),
     mimeType: String(doc.mimeType ?? 'application/octet-stream'),
+    nomAttribut: (attribute?.fileName ?? '').trim(),
+  };
+}
+
+/** Un message document hors journal TDrive devient une entrée. */
+function entryFromMessage(msg: Api.Message): TelegramEntry | null {
+  const doc = corpsDe(msg);
+  if (!doc) return null;
+  const fallback = `fichier-${msg.id}${extFromMime(doc.mimeType)}`;
+  return {
+    messageId: msg.id,
+    docId: doc.docId,
+    docAccessHash: doc.accessHash,
+    fileReference: doc.fileReference,
+    dcId: doc.dcId,
+    name: nomFichier(doc.nomAttribut, fallback),
+    dir: dirFromCaption(msg.message),
+    size: doc.size,
+    mimeType: doc.mimeType,
     date: dateToMs(msg.date),
   };
 }
@@ -211,26 +226,52 @@ export class GramSession implements TelegramSession {
     limit: number,
   ): Promise<{ entries: TelegramEntry[]; truncated: boolean }> {
     const entity = this.channelEntity(storage);
-    const entries: TelegramEntry[] = [];
     let offsetId = 0;
     let scanned = 0;
     const messageBound = Math.max(limit * 3, 3000);
-    while (entries.length < limit && scanned < messageBound) {
+    const messages: Api.Message[] = [];
+    // Canal TDrive : le journal doit être lu en entier (les mkdir anciens
+    // fondent les chemins). Canal classique : arrêt dès `limit` documents,
+    // comme avant.
+    let canalTdrive = false;
+    let documents = 0;
+    while (scanned < messageBound) {
       const page = await this.client.getMessages(entity, {
-        limit: Math.min(PAGE_SIZE, limit - entries.length + PAGE_SIZE),
+        limit: PAGE_SIZE,
         ...(offsetId ? { offsetId } : {}),
       });
       if (!page.length) break;
       for (const msg of page) {
         scanned += 1;
-        const entry = entryFromMessage(msg);
-        if (entry) entries.push(entry);
-        if (entries.length >= limit) break;
+        messages.push(msg);
+        if (!canalTdrive && lireEnTeteTDrive(msg.message)) canalTdrive = true;
+        if (msg.media instanceof Api.MessageMediaDocument) documents += 1;
       }
-      const last = page[page.length - 1];
-      if (!last || page.length < PAGE_SIZE) break;
-      offsetId = last.id;
+      // Hors TDrive, l'arrêt reste celui d'avant : `limit` documents.
+      // Un en-tête TDX1 plus bas rendrait le journal incomplet — on préfère
+      // alors le lire en entier (canal réellement géré par TDrive).
+      if (!canalTdrive && documents >= limit) break;
+      const derniere = page[page.length - 1];
+      if (!derniere || page.length < PAGE_SIZE) break;
+      offsetId = derniere.id;
       await sleep(PAGE_PAUSE_MS);
+    }
+    // Les pages arrivent du plus récent au plus ancien : le journal TDrive
+    // se rejoue dans l'ordre chronologique ascendant.
+    messages.reverse();
+    const lignes: LigneCanal[] = messages.map((msg) => ({
+      msgId: msg.id,
+      date: dateToMs(msg.date),
+      texte: typeof msg.message === 'string' ? msg.message : '',
+      doc: corpsDe(msg),
+      enTete: lireEnTeteTDrive(msg.message),
+    }));
+    const { entrees, reclames } = projeterTDrive(lignes);
+    const entries = [...entrees];
+    for (let i = 0; i < messages.length && entries.length < limit; i += 1) {
+      if (!estLectureLibre(lignes[i], reclames)) continue;
+      const entry = entryFromMessage(messages[i]);
+      if (entry) entries.push(entry);
     }
     return { entries, truncated: entries.length >= limit };
   }
@@ -269,11 +310,25 @@ export class GramSession implements TelegramSession {
     from: number,
     signal: AbortSignal,
   ): Promise<ReadableStream<Uint8Array>> {
+    // Fichier volumineux TDrive : les morceaux se lisent à la suite,
+    // l'offset continu saute d'un message à l'autre.
+    if (entry.morceaux?.length) {
+      return this.fluxEnChaines(entry.morceaux, from, signal);
+    }
+    return this.fluxMorceau(entry, from, signal);
+  }
+
+  /** Flux d'un seul corps document, reprise à l'octet `from`. */
+  private fluxMorceau(
+    corps: { docId: string; docAccessHash: string; fileReference: Buffer; dcId: number },
+    from: number,
+    signal: AbortSignal,
+  ): ReadableStream<Uint8Array> {
     const client = this.client;
     const location = new Api.InputDocumentFileLocation({
-      id: bigInt(entry.docId),
-      accessHash: bigInt(entry.docAccessHash),
-      fileReference: entry.fileReference,
+      id: bigInt(corps.docId),
+      accessHash: bigInt(corps.docAccessHash),
+      fileReference: corps.fileReference,
       thumbSize: '',
     });
     let offset = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
@@ -286,7 +341,7 @@ export class GramSession implements TelegramSession {
           return;
         }
         try {
-          sender = await client.getSender(sender ? sender.dcId : entry.dcId);
+          sender = await client.getSender(sender ? sender.dcId : corps.dcId);
           const result = await client.invokeWithSender(
             new Api.upload.GetFile({ location, offset: bigInt(offset), limit: PART_SIZE }),
             sender,
@@ -315,6 +370,56 @@ export class GramSession implements TelegramSession {
           }
           controller.error(cause);
         }
+      },
+    });
+  }
+
+  /** Enchaîne les morceaux d'un fichier > 2 Go en un flux continu. */
+  private fluxEnChaines(
+    morceaux: TelegramPart[],
+    from: number,
+    signal: AbortSignal,
+  ): ReadableStream<Uint8Array> {
+    let index = 0;
+    let debut = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+    // Sauter les morceaux entièrement situés avant l'offset demandé.
+    for (const morceau of morceaux) {
+      if (debut >= morceau.size) debut -= morceau.size;
+      else break;
+      index += 1;
+    }
+    let lecteur: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    return new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        if (signal.aborted) {
+          controller.error(new Error('ERR_STREAM_PREMATURE_CLOSE'));
+          return;
+        }
+        try {
+          while (true) {
+            if (!lecteur) {
+              if (index >= morceaux.length) {
+                controller.close();
+                return;
+              }
+              lecteur = this.fluxMorceau(morceaux[index], debut, signal).getReader();
+              debut = 0;
+            }
+            const { value, done } = await lecteur.read();
+            if (done) {
+              lecteur = null;
+              index += 1;
+              continue;
+            }
+            if (value) controller.enqueue(value);
+            return;
+          }
+        } catch (cause) {
+          controller.error(cause);
+        }
+      },
+      cancel: (raison) => {
+        lecteur?.cancel(raison).catch(() => undefined);
       },
     });
   }

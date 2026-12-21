@@ -24,7 +24,8 @@ export function normalizeDir(dir: string): string {
 }
 
 /**
- * Dossier reconstruit d'une légende de message.
+ * Dossier reconstruit d'une légende de message **hors journal TDrive**
+ * (les légendes `TDX1|…` sont rejouées par `tdrive.ts`).
  *
  * Seul un **chemin** (« Serie/Saison 1 ») décrit une arborescence. Une
  * légende libre — titre de fichier copié-collé, lien, texte multi-lignes
@@ -34,6 +35,16 @@ export function normalizeDir(dir: string): string {
 export function dirFromCaption(caption: unknown): string {
   const texte = typeof caption === 'string' ? caption : '';
   return texte.includes('/') ? normalizeDir(texte) : '';
+}
+
+/**
+ * Nom de fichier sûr pour l'arborescence : vide → repli (jamais de nom
+ * fantôme), anti-slash (un « / » casserait la reconstruction), borné à
+ * 255 caractères.
+ */
+export function nomFichier(brut: unknown, fallback: string): string {
+  const base = String(brut ?? '').trim() || fallback;
+  return base.replace(/[\\/]/g, '_').slice(0, 255);
 }
 
 /** Raccole un segment à un dossier parent normalisé. */

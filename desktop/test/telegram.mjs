@@ -14,6 +14,11 @@ import {
   normalizeDir,
   pathId,
 } from '../telegram/paths.ts';
+import {
+  estLectureLibre,
+  lireEnTeteTDrive,
+  projeterTDrive,
+} from '../telegram/tdrive.ts';
 import { buildDuplicatePlan } from '../../src/lib/duplicates.ts';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -240,6 +245,127 @@ assert.equal(dirFromCaption('Serie/Saison 1'), 'Serie/Saison 1');
 assert.equal(dirFromCaption('Vacances 2026'), '');
 assert.equal(dirFromCaption('TDX1t=f|p=d:abc\nTDrive: House of Cards…'), '');
 assert.equal(dirFromCaption(undefined), '');
+
+/* --------------------------------------------------------------------------
+ * Journal TDrive : le rangement de TDrive (github.com/jeetrex17/TDrive)
+ * se rejoue depuis les en-têtes TDX1 des légendes du canal.
+ * ------------------------------------------------------------------------ */
+const docTdrive = (id, size = 100, nom = 'x.mp4') => ({
+  docId: String(id),
+  accessHash: '42',
+  fileReference: Buffer.alloc(0),
+  dcId: 2,
+  size,
+  mimeType: 'video/mp4',
+  nomAttribut: nom,
+});
+const ligneTdrive = (msgId, texte, doc = null) => ({
+  msgId,
+  date: 1766000000000 + msgId,
+  texte,
+  doc,
+  enTete: lireEnTeteTDrive(texte),
+});
+
+// En-tête réel : légende d'un épisode du canal BOITIER_CLOUD.
+const legendeEpisode =
+  'TDX1|t=f|p=d:f62a4fd4-c161-4f41-8b6e-c10e3bdec8f7|n=House+of+Cards++Saison+6+%C3%A9pisode+6+VF+et+VOSTFR+en+Streaming.mp4|sz=105765378|ts=1797824302\n' +
+  'TDrive: House of Cards - Saison 6 Épisode 6 VF et VOSTFR en Streaming.mp4';
+const entete = lireEnTeteTDrive(legendeEpisode);
+assert.equal(entete.type, 'f');
+assert.equal(entete.kv.p, 'd:f62a4fd4-c161-4f41-8b6e-c10e3bdec8f7');
+// Champs encore encodés (url.QueryEscape) — le décodage a lieu à la projection.
+assert.equal(
+  entete.kv.n,
+  'House+of+Cards++Saison+6+%C3%A9pisode+6+VF+et+VOSTFR+en+Streaming.mp4',
+);
+assert.equal(entete.kv.sz, '105765378');
+// Tolérance : pipe avalé après TDX1 (certains rendus de capture).
+assert.equal(lireEnTeteTDrive('TDX1t=f|n=Titre.mp4').type, 'f');
+assert.equal(lireEnTeteTDrive('texte libre'), null);
+
+// L'épisode réel, projeté dans SON dossier (UUID TDrive) : nom décodé,
+// chemin monté.
+const episode = projeterTDrive([
+  ligneTdrive(1, 'TDX1|t=mkdir|obj=d:f62a4fd4-c161-4f41-8b6e-c10e3bdec8f7|p=|n=SERIES'),
+  ligneTdrive(2, legendeEpisode, docTdrive(202, 105765378, 'episode.mp4')),
+]);
+assert.equal(episode.entrees.length, 1);
+assert.equal(
+  episode.entrees[0].name,
+  'House of Cards  Saison 6 épisode 6 VF et VOSTFR en Streaming.mp4',
+);
+assert.equal(episode.entrees[0].dir, 'SERIES');
+assert.equal(episode.entrees[0].size, 105765378);
+assert.equal(episode.entrees[0].date, 1797824302 * 1000);
+
+// Arborescence : mkdir → fichier → rename → move → suppression.
+const journal = [
+  ligneTdrive(1, 'TDX1|t=mkdir|obj=d:1|p=|n=SERIES'),
+  ligneTdrive(2, 'TDX1|t=mkdir|obj=d:2|p=d:1|n=Saison+6'),
+  ligneTdrive(10, 'TDX1|t=f|p=d:2|n=E01.mkv|sz=1000|ts=1700000100', docTdrive(111, 1000, 'E01.mkv')),
+  ligneTdrive(11, 'TDX1|t=mkdir|obj=d:3|p=|n=FILMS'),
+  ligneTdrive(12, 'TDX1|t=f|p=d:3|n=film.mkv|sz=2000|ts=1700000200', docTdrive(122, 2000, 'film.mkv')),
+  ligneTdrive(20, 'TDX1|t=rename|obj=f:10|n=E01+final.mkv'),
+  ligneTdrive(21, 'TDX1|t=move|obj=f:10|p=d:3'),
+  ligneTdrive(22, 'TDX1|t=tomb|obj=f:12'),
+];
+const projete = projeterTDrive(journal);
+const parNom = new Map(projete.entrees.map((e) => [e.name, e]));
+assert.deepEqual([...parNom.keys()].sort(), ['E01 final.mkv']);
+assert.equal(parNom.get('E01 final.mkv').dir, 'FILMS');
+assert.equal(parNom.get('E01 final.mkv').size, 1000);
+assert.equal(parNom.get('E01 final.mkv').date, 1700000100 * 1000);
+
+// Fichier > 2 Go : deux morceaux + manifest → UNE entrée, taille sommée.
+const groupe = projeterTDrive([
+  ligneTdrive(30, 'TDX1|t=part|u=uuid-1|pix=0|sz=2000000000', docTdrive(301, 2000000000, 'part0')),
+  ligneTdrive(31, 'TDX1|t=part|u=uuid-1|pix=1|sz=500000000', docTdrive(302, 500000000, 'part1')),
+  ligneTdrive(32, 'TDX1|t=manifest|u=uuid-1|p=|n=grand+film.mkv|pc=2|ts=1700000300'),
+]);
+assert.equal(groupe.entrees.length, 1);
+const grand = groupe.entrees[0];
+assert.equal(grand.messageId, 32);
+assert.equal(grand.name, 'grand film.mkv');
+assert.equal(grand.size, 2500000000);
+assert.deepEqual(grand.morceaux.map((m) => m.messageId), [30, 31]);
+assert.equal(grand.docId, '301');
+assert.ok(groupe.reclames.has(30) && groupe.reclames.has(31));
+
+// Copie TDrive : `meta` réclame un document sans en-tête — projeté une
+// seule fois, jamais compté deux fois en lecture libre.
+const copie = [
+  ligneTdrive(39, 'TDX1|t=mkdir|obj=d:1|p=|n=SERIES'),
+  ligneTdrive(401, 'ancien caption libre du document copié', docTdrive(401, 500, 'copie.mkv')),
+  ligneTdrive(402, 'TDX1|t=meta|obj=f:401|p=d:1|n=copy+finale.mkv|sz=500'),
+];
+const projetéCopie = projeterTDrive(copie);
+assert.equal(projetéCopie.entrees.length, 1);
+assert.equal(projetéCopie.entrees[0].dir, 'SERIES');
+assert.equal(projetéCopie.entrees[0].name, 'copy finale.mkv');
+assert.ok(projetéCopie.reclames.has(401));
+assert.ok(estLectureLibre(copie[1], projetéCopie.reclames) === false);
+assert.ok(estLectureLibre(ligneTdrive(70, 'Serie/Saison 1', docTdrive(701)), new Set()));
+
+// Corbeille TDrive : trash masque le sous-arbre, untrash le ramène.
+const corbeille = [
+  ligneTdrive(50, 'TDX1|t=mkdir|obj=d:5|p=|n=PP'),
+  ligneTdrive(51, 'TDX1|t=f|p=d:5|n=pic.jpg|sz=10|ts=1700000500', docTdrive(511, 10, 'pic.jpg')),
+  ligneTdrive(52, 'TDX1|t=trash|obj=d:5|rev=1|del=1700000600|purge=1703600000'),
+];
+assert.equal(projeterTDrive(corbeille).entrees.length, 0);
+corbeille.push(ligneTdrive(53, 'TDX1|t=untrash|obj=d:5|p=|n=PP|rev=2'));
+const ramene = projeterTDrive(corbeille);
+assert.equal(ramene.entrees.length, 1);
+assert.equal(ramene.entrees[0].dir, 'PP');
+
+// Garde anti-cycles : un journal abîmé ne fait pas planter la lecture.
+const cycle = [
+  ligneTdrive(60, 'TDX1|t=mkdir|obj=d:a|p=d:b|n=A'),
+  ligneTdrive(61, 'TDX1|t=mkdir|obj=d:b|p=d:a|n=B'),
+  ligneTdrive(62, 'TDX1|t=f|p=d:a|n=piege.mkv|sz=1|ts=1700000700', docTdrive(621, 1, 'piege.mkv')),
+];
+assert.equal(projeterTDrive(cycle).entrees.length, 0);
 
 const shared = { messages: [], storage: null };
 const made = [];
