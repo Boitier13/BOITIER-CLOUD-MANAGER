@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Cable,
   CircleSlash,
+  Hash,
   Pencil,
   Plus,
   RefreshCw,
@@ -19,12 +20,14 @@ import { MegaConnectDialog } from '../components/MegaDialogs';
 import { ShadowDialog } from '../components/ShadowDialog';
 import { TeraBoxDialog } from '../components/TeraBoxDialog';
 import { TelegramDialog } from '../components/TelegramDialog';
+import { TelegramChannelDialog } from '../components/TelegramChannelDialog';
 import { useTeraBoxSync } from '../hooks/useTeraBox';
 import { useShadowAccountSync } from '../hooks/useShadow';
 import { useTelegramSync } from '../hooks/useTelegram';
 import { useMegaAccountSync } from '../hooks/useMega';
 import { useGoogleAccountSync, useGoogleClientStatus } from '../hooks/useGoogle';
 import { getBridge, isDesktop } from '../lib/bridge';
+import { remoteCatalog } from '../lib/remote';
 import { isRealAccount, realAccountId } from '../lib/google';
 import { looksLikeGmailVariant } from '../lib/accounts';
 import { formatBytes, formatDecimal, normalize, percent } from '../lib/format';
@@ -113,6 +116,7 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
     | { kind: 'shadowConnect'; reconnect?: Account }
     | { kind: 'teraboxConnect'; reconnect?: Account }
     | { kind: 'telegramConnect'; reconnect?: Account }
+    | { kind: 'telegramChannel'; account: Account }
     | { kind: 'googleSetup' }
     | { kind: 'googleConnect'; reconnect?: boolean }
     | { kind: 'rename'; account: Account }
@@ -513,6 +517,19 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
                       <RefreshCw size={14} />
                     </button>
                   )}
+                  {/* Telegram : basculer sur un autre canal du compte (par
+                      exemple un canal existant déjà rempli de fichiers). */}
+                  {provider === 'telegram' ? (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={`Choisir le canal Telegram de ${account.name}`}
+                      aria-label={`Choisir le canal Telegram de ${account.name}`}
+                      onClick={() => setDialog({ kind: 'telegramChannel', account })}
+                    >
+                      <Hash size={14} />
+                    </button>
+                  ) : null}
                   {/* Renouveler l'autorisation sans retirer le compte : le nom
                       choisi, l'ordre et les favoris restent en place. */}
                   <button
@@ -668,6 +685,20 @@ export function Clouds({ provider, onNavigate, onOpenAccount }: CloudsProps) {
               reconnecte ? 'Compte Telegram reconnecté' : 'Compte Telegram connecté',
               'ok',
             );
+          }}
+        />
+      ) : null}
+
+      {dialog?.kind === 'telegramChannel' ? (
+        <TelegramChannelDialog
+          accountId={dialog.account.telegramId ?? dialog.account.id}
+          onClose={() => setDialog(null)}
+          onChosen={(titre) => {
+            const cible = dialog.account.telegramId ?? dialog.account.id;
+            setDialog(null);
+            // Le service a jeté son index : l'écran doit recharger les dossiers.
+            remoteCatalog.invalidate(cible);
+            toast.push(`Canal « ${titre} » connecté — ses fichiers s’affichent dans l’explorateur`, 'ok');
           }}
         />
       ) : null}

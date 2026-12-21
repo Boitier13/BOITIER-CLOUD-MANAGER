@@ -164,6 +164,8 @@ contextBridge.exposeInMainWorld('boitier', {
     search: (accountId, term) => invoke('telegram:search', accountId, term),
     recent: (accountId, limit) => invoke('telegram:recent', accountId, limit),
     usage: (accountId) => invoke('telegram:usage', accountId),
+    channels: (accountId) => invoke('telegram:channels', accountId),
+    setChannel: (accountId, choix) => invoke('telegram:set-channel', accountId, choix),
     plan: (accountId, folderId) => invoke('telegram:plan', accountId, folderId),
     prepareFolders: (base, paths) => invoke('telegram:prepare-folders', base, paths),
     download: (request) => invoke('telegram:download', request),

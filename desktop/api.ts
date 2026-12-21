@@ -130,6 +130,8 @@ export const channels = {
   telegramSearch: 'telegram:search',
   telegramRecent: 'telegram:recent',
   telegramUsage: 'telegram:usage',
+  telegramChannels: 'telegram:channels',
+  telegramSetChannel: 'telegram:set-channel',
   telegramPlan: 'telegram:plan',
   telegramPrepareFolders: 'telegram:prepare-folders',
   telegramDownload: 'telegram:download',
@@ -421,6 +423,10 @@ export function registerIpc(
     );
     handle(channels.telegramRecent, (id: string, limit?: number) => telegram.recent(String(id), limit));
     handle(channels.telegramUsage, (id: string) => telegram.usage(String(id)));
+    handle(channels.telegramChannels, (id: string) => telegram.channels(String(id)));
+    handle(channels.telegramSetChannel, (id: string, choix: Parameters<TelegramService['setChannel']>[1]) =>
+      telegram.setChannel(String(id), choix ?? {}),
+    );
     handle(channels.telegramPlan, (id: string, folder: string) =>
       telegram.plan(String(id), String(folder ?? 'root')),
     );

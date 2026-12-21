@@ -13,12 +13,13 @@ import { computeCheck } from 'telegram/Password.js';
 import { CustomFile } from 'telegram/client/uploads.js';
 import { FileMigrateError } from 'telegram/errors/index.js';
 import type {
+  TelegramChannelChoice,
   TelegramEntry,
   TelegramIdentity,
   TelegramSession,
   TelegramStorage,
 } from './reader.ts';
-import { extFromMime, normalizeDir } from './paths.ts';
+import { dirFromCaption, extFromMime } from './paths.ts';
 
 /** Part de 512 Ko : maximum accepté par upload.getFile. */
 const PART_SIZE = 512 * 1024;
@@ -66,7 +67,7 @@ function entryFromMessage(msg: Api.Message): TelegramEntry | null {
     fileReference: Buffer.from(doc.fileReference ?? []),
     dcId: Number(doc.dcId) || 2,
     name,
-    dir: normalizeDir(typeof msg.message === 'string' ? msg.message : ''),
+    dir: dirFromCaption(msg.message),
     size: toNumber(doc.size),
     mimeType: String(doc.mimeType ?? 'application/octet-stream'),
     date: dateToMs(msg.date),
@@ -106,6 +107,24 @@ export class GramSession implements TelegramSession {
     const phone = String(me.phone ?? this.phone ?? '');
     const name = [prenom, nom].filter(Boolean).join(' ') || username || phone || 'Compte Telegram';
     return { userId: String(me.id), name, phone, username };
+  }
+
+  /** Canaux du compte, du plus récent au plus ancien (choix du canal de stockage). */
+  async listChannels(): Promise<TelegramChannelChoice[]> {
+    if (!this.client.connected) await this.client.connect();
+    const canaux: TelegramChannelChoice[] = [];
+    for await (const dialog of this.client.iterDialogs({ limit: 400 })) {
+      const entity = dialog.entity;
+      if (!(entity instanceof Api.Channel)) continue;
+      canaux.push({
+        id: String(entity.id),
+        accessHash: String(entity.accessHash ?? '0'),
+        title: String(entity.title ?? 'Canal sans titre'),
+        date: Number(dialog.date ?? entity.date ?? 0),
+      });
+    }
+    canaux.sort((a, b) => b.date - a.date);
+    return canaux;
   }
 
   async sendCode(phone: string): Promise<void> {

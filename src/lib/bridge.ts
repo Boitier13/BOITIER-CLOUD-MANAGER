@@ -96,9 +96,19 @@ export type TelegramAccountInfo = {
   name: string;
   phone: string;
   username?: string;
+  /** Titre du canal lu par l'explorateur (le compte en possède un). */
+  channelTitle?: string;
   usedBytes: number;
   quotaBytes: number;
   status: 'connected' | 'expired';
+};
+
+/** Canal Telegram proposé lors du choix du canal de stockage. */
+export type TelegramChannelChoice = {
+  id: string;
+  accessHash: string;
+  title: string;
+  date: number;
 };
 
 /** Étape rendue par la connexion Telegram (code, puis mot de passe 2FA si besoin). */
@@ -408,6 +418,10 @@ export interface BoitierBridge {
     resume(id: string): Promise<boolean>;
     cancel(id: string): Promise<void>;
     inspect(accountId: string, fileId: string): Promise<GoogleFile>;
+    /** Liste les canaux du compte (choix du canal de stockage). */
+    channels(accountId: string): Promise<TelegramChannelChoice[]>;
+    /** Relie le compte au canal choisi : ses fichiers remplissent l'explorateur. */
+    setChannel(accountId: string, choix: TelegramChannelChoice): Promise<void>;
     /** Ouvre la sélection de fichiers (processus principal), puis téléverse. */
     uploadFiles(accountId: string, folderId: string): Promise<TelegramUploadResult>;
     /** Ouvre la sélection de dossier (processus principal), puis téléverse l'arborescence. */

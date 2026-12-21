@@ -23,6 +23,19 @@ export function normalizeDir(dir: string): string {
     .join('/');
 }
 
+/**
+ * Dossier reconstruit d'une légende de message.
+ *
+ * Seul un **chemin** (« Serie/Saison 1 ») décrit une arborescence. Une
+ * légende libre — titre de fichier copié-collé, lien, texte multi-lignes
+ * (tel que produit par un outil d'envoi) — n'en est pas un : elle va à la
+ * racine plutôt que de fabriquer un dossier illisible.
+ */
+export function dirFromCaption(caption: unknown): string {
+  const texte = typeof caption === 'string' ? caption : '';
+  return texte.includes('/') ? normalizeDir(texte) : '';
+}
+
 /** Raccole un segment à un dossier parent normalisé. */
 export function joinDir(base: string, part: string): string {
   const normalized = normalizeDir(part);
