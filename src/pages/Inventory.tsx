@@ -84,7 +84,7 @@ export function Inventory() {
   const { state } = useStore();
   const toast = useToast();
 
-  // Les comptes des quatre fournisseurs doivent être visibles ici même si
+  // Les comptes des cinq fournisseurs doivent être visibles ici même si
   // l'utilisateur arrive directement sur cet écran.
   useMegaAccountSync();
   useShadowAccountSync();
