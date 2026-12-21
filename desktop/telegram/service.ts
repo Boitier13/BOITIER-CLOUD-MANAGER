@@ -10,7 +10,12 @@ import { mkdir, readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { log } from '../log.ts';
 import { TelegramVault, type TelegramStoredAccount } from './vault.ts';
-import type { TelegramEntry, TelegramSession, TelegramSessionFactory } from './reader.ts';
+import type {
+  TelegramChannelChoice,
+  TelegramEntry,
+  TelegramSession,
+  TelegramSessionFactory,
+} from './reader.ts';
 import {
   ROOT_FOLDER_ID,
   decodePathId,
@@ -74,6 +79,8 @@ function publicAccount(account: TelegramStoredAccount) {
     name: account.name,
     phone: account.phone,
     ...(account.username ? { username: account.username } : {}),
+    /** Titre du canal actuellement lu par l'explorateur (choix possible). */
+    channelTitle: account.storage.title,
     usedBytes: account.usedBytes,
     quotaBytes: account.quotaBytes,
     status: 'connected' as const,
@@ -232,6 +239,37 @@ export class TelegramService {
     );
     // Telegram ne publie aucun quota : 0 affiche « Quota indisponible ».
     return { usedBytes, quotaBytes: 0 };
+  }
+
+  /** Canaux du compte — proposés à l'utilisateur pour remplacer le canal lié. */
+  async channels(id: string): Promise<TelegramChannelChoice[]> {
+    const { session } = await this.session(id);
+    return session.listChannels();
+  }
+
+  /**
+   * Relie le compte à un canal choisi par l'utilisateur — typiquement un
+   * canal existant déjà rempli de fichiers, au lieu du canal créé à la
+   * première connexion. L'index mémorisé est jeté : le prochain listage
+   * lit le nouveau canal.
+   */
+  async setChannel(id: string, choix: Partial<TelegramChannelChoice>): Promise<void> {
+    const channelId = String(choix?.id ?? '').trim();
+    const accessHash = String(choix?.accessHash ?? '').trim();
+    const titre = String(choix?.title ?? '').trim() || 'Canal Telegram';
+    if (!/^\d{1,20}$/.test(channelId) || !/^-?\d{1,20}$/.test(accessHash)) {
+      throw new Error('Canal Telegram introuvable : réessayez.');
+    }
+    const compte = (await this.vault.accounts()).find((stored) => stored.id === id);
+    if (!compte) throw new Error('Compte Telegram inconnu : reconnectez-le.');
+    await this.vault.change((accounts) =>
+      accounts.map((stored) =>
+        stored.id === id
+          ? { ...stored, storage: { channelId, accessHash, title: titre } }
+          : stored,
+      ),
+    );
+    this.indexes.delete(id);
   }
 
   async list(id: string, folderId: string = ROOT_FOLDER_ID): Promise<RemoteFile[]> {

@@ -7,6 +7,7 @@ import { TelegramService } from '../telegram/service.ts';
 import {
   ROOT_FOLDER_ID,
   decodePathId,
+  dirFromCaption,
   fileId,
   joinDir,
   messageIdOf,
@@ -122,6 +123,11 @@ class FakeSession {
     return this.shared.storage;
   }
 
+  async listChannels() {
+    this.calls.channels = (this.calls.channels ?? 0) + 1;
+    return this.shared.channels ?? [];
+  }
+
   async history(_storage, limit) {
     this.calls.history += 1;
     const all = this.shared.messages;
@@ -226,6 +232,14 @@ assert.throws(() => decodePathId('tg_..'), /invalide/);
 assert.equal(messageIdOf(fileId(1234)), 1234);
 assert.throws(() => messageIdOf('tgf_abc'), /invalide/);
 assert.throws(() => fileId(-1), /invalide/);
+
+// Légendes : seul un chemin décrit une arborescence ; le reste (titre
+// copié-collé, lien, texte multi-lignes) va à la racine, pas dans un
+// dossier illisible.
+assert.equal(dirFromCaption('Serie/Saison 1'), 'Serie/Saison 1');
+assert.equal(dirFromCaption('Vacances 2026'), '');
+assert.equal(dirFromCaption('TDX1t=f|p=d:abc\nTDrive: House of Cards…'), '');
+assert.equal(dirFromCaption(undefined), '');
 
 const shared = { messages: [], storage: null };
 const made = [];
@@ -352,6 +366,26 @@ assert.equal(resultatB.sent, 3);
 assert.equal(resultatB.failed, 0);
 const nouvelle = await restauree.list(compte, pathId('NouvelleSerie/Saison 1'));
 assert.deepEqual(nouvelle.map((f) => f.name), ['E01.mkv', 'E02.mkv']);
+
+// Choix du canal : l'utilisateur branche un canal existant déjà rempli
+// de fichiers (à la place du canal créé à la première connexion).
+shared.channels = [
+  { id: '5953926086', accessHash: '-99887766', title: 'BOITIER_CLOUD', date: 1766300000 },
+];
+const canaux = await restauree.channels(compte);
+assert.deepEqual(canaux.map((c) => c.title), ['BOITIER_CLOUD']);
+await assert.rejects(
+  restauree.setChannel(compte, { id: 'pas-un-id', accessHash: '1', title: 'x' }),
+  /introuvable/,
+);
+const avantScan = scanneur.calls.history;
+await restauree.setChannel(compte, canaux[0]);
+assert.equal((await restauree.accounts())[0].channelTitle, 'BOITIER_CLOUD');
+await restauree.list(compte, ROOT_FOLDER_ID);
+assert.ok(
+  scanneur.calls.history > avantScan,
+  'le changement de canal jette l’index et rescanne',
+);
 
 // Limite de taille : un fichier au-dessus du plafond est ignoré, pas envoyé.
 const petitService = new TelegramService(new TelegramVault(dir, protect, unprotect), {
@@ -523,5 +557,14 @@ assert.match(
   /CreateChannel\(\{\s*title,\s*broadcast: true,\s*about: ''\s*\}\)/,
   'CreateChannel doit transmettre about (champ obligatoire du schéma TL)',
 );
+
+// Le choix du canal doit être câblé de bout en bout (IPC + pont) : un
+// handler absent se traduirait par « canal inconnu » à l'exécution.
+const apiSource = await readFile(new URL('../api.ts', import.meta.url), 'utf8');
+assert.match(apiSource, /handle\(channels\.telegramChannels,/);
+assert.match(apiSource, /handle\(channels\.telegramSetChannel,/);
+const preloadSource = await readFile(new URL('../preload.cjs', import.meta.url), 'utf8');
+assert.match(preloadSource, /invoke\('telegram:channels'/);
+assert.match(preloadSource, /invoke\('telegram:set-channel'/);
 
 console.log('✔ Telegram : connexion, arborescence, envoi, reprise, aucune suppression');

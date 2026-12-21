@@ -39,6 +39,18 @@ export interface TelegramEntry {
   date: number;
 }
 
+/** Canal Telegram proposé lors du choix du canal de stockage. */
+export interface TelegramChannelChoice {
+  /** Identifiant du canal (chiffres, sans préfixe). */
+  id: string;
+  /** Hash d'accès — indispensable pour lire les messages du canal. */
+  accessHash: string;
+  /** Titre affiché du canal. */
+  title: string;
+  /** Dernière activité (date Telegram, secondes) — sert au tri. */
+  date: number;
+}
+
 export interface TelegramSession {
   /** Ouvre la connexion MTProto ; vérifie l'autorisation si une session est chargée. */
   open(): Promise<void>;
@@ -53,6 +65,8 @@ export interface TelegramSession {
   finalize(): Promise<{ identity: TelegramIdentity; session: string }>;
   /** Trouve le canal de stockage par son titre (ou valide `existing`), ou le crée. */
   ensureStorage(title: string, existing?: TelegramStorage): Promise<TelegramStorage>;
+  /** Liste les canaux du compte — proposés à l'utilisateur pour le choix du canal. */
+  listChannels(): Promise<TelegramChannelChoice[]>;
   /** Liste complète des messages documents, paginée, bornée à `limit`. */
   history(
     storage: TelegramStorage,

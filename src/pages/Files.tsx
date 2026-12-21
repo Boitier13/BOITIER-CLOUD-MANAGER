@@ -929,6 +929,27 @@ export function Files() {
                         .join(' · ')}
                 </span>
                 <div className="selection-bar__actions">
+                  {remote && !sharedView && !searchMode ? (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      title="Relire ce dossier : les fichiers ajoutés depuis Telegram (téléphone ou web) apparaissent ici"
+                      onClick={() => {
+                        const pont = getBridge();
+                        // Telegram : l'index mémoire doit être jeté avant de
+                        // relire, sinon le service renvoie la copie en cache.
+                        const rescan =
+                          account.provider === 'telegram' && pont?.telegram?.usage
+                            ? pont.telegram.usage(remoteId as string).catch(() => undefined)
+                            : Promise.resolve();
+                        void rescan.then(() => reloadRemote(remoteId as string, path));
+                      }}
+                      disabled={envoiEnCours}
+                    >
+                      <RefreshCw size={12} />
+                      Actualiser
+                    </button>
+                  ) : null}
                   {remote && account.provider === 'gdrive' && !sharedView && !searchMode ? (
                     <button
                       type="button"
