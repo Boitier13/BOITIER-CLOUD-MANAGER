@@ -29,8 +29,18 @@ jobs:
       - name: Vérifications préalables
         run: npm run verify:desktop
 
+      # `tee` + annotations : le journal complet reste dans l'artefact, et les
+      # lignes d'erreur sont réémises en `::error::` — visibles via l'API des
+      # annotations même quand l'écriture du journal complet est indisponible.
       - name: Construire l'installeur
-        run: npx electron-builder --win nsis --x64 --publish never
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npx electron-builder --win nsis --x64 --publish never 2>&1 | tee build-installer.log; then
+            echo "::error::electron-builder a échoué — lignes en erreur :"
+            grep -E "⨯|ERROR|Error:|error TS" build-installer.log | tail -20 | sed 's/^/::error::/'
+            exit 1
+          fi
 
       # `latest.yml` et les `.blockmap` sont la nourriture du mécanisme de mise
       # à jour : sans eux, l'application sait qu'une version existe mais ne peut
