@@ -67,6 +67,7 @@
       "main": "desktop/dist/main.cjs"
     },
     "asar": true,
+    "npmRebuild": false,
     "win": {
       "target": [
         {
