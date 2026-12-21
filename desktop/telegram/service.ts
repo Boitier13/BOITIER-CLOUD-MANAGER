@@ -8,6 +8,7 @@
  */
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { log } from '../log.ts';
 import { TelegramVault, type TelegramStoredAccount } from './vault.ts';
 import type { TelegramEntry, TelegramSession, TelegramSessionFactory } from './reader.ts';
 import {
@@ -520,6 +521,9 @@ export class TelegramService {
   }> {
     const pending = this.requirePending();
     this.pending = undefined;
+    // Étape courante : en cas d'échec, le journal (demarrage.log) dit
+    // exactement où — indispensable pour diagnostiquer sans reproduire.
+    let etape = 'finalize';
     try {
       const { identity, session } = await pending.session.finalize();
       const id = `telegram-${identity.userId}`;
@@ -527,7 +531,9 @@ export class TelegramService {
         throw new Error('Ce compte Telegram ne correspond pas au compte à reconnecter.');
       }
       const existing = (await this.vault.accounts()).find((account) => account.id === id);
+      etape = 'ensureStorage';
       const storage = await pending.session.ensureStorage(STORAGE_TITLE, existing?.storage);
+      etape = 'enregistrement';
       const account: TelegramStoredAccount = {
         id,
         userId: identity.userId,
@@ -551,6 +557,11 @@ export class TelegramService {
       this.indexes.delete(id);
       return { step: 'ok', account: publicAccount(account) };
     } catch (cause) {
+      log(
+        `telegram:finishLogin · échec étape=${etape} · ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+      );
       await pending.session.close().catch(() => undefined);
       throw cause;
     }

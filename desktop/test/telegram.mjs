@@ -512,4 +512,16 @@ await assert.rejects(restauree.list(compte, ROOT_FOLDER_ID), /reconnectez/);
 
 await rm(dir, { recursive: true, force: true });
 await rm(envoiDir, { recursive: true, force: true });
+
+// Le schéma TL de GramJS exige `title:string about:string` sur createChannel
+// (aucun flag) : sans `about`, la sérialisation plante sur `undefined.constructor`
+// (« Cannot read properties of undefined (reading 'constructor') »), la session
+// se ferme et le canal n'est jamais créé — régression v0.27.3.
+const gramjsSource = await readFile(new URL('../telegram/gramjs.ts', import.meta.url), 'utf8');
+assert.match(
+  gramjsSource,
+  /CreateChannel\(\{\s*title,\s*broadcast: true,\s*about: ''\s*\}\)/,
+  'CreateChannel doit transmettre about (champ obligatoire du schéma TL)',
+);
+
 console.log('✔ Telegram : connexion, arborescence, envoi, reprise, aucune suppression');
