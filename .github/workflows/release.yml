@@ -26,8 +26,17 @@ jobs:
 
       # Types, build de l'interface, processus principal, 30 contrôles Google,
       # chemins file:// et contenu de l'archive : rien n'est publié sans cela.
+      # Même principe que l'étape d'installeur : les lignes en erreur sont
+      # réémises en `::error::` pour rester lisibles via l'API des annotations.
       - name: Vérifications préalables
-        run: npm run verify:desktop
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm run verify:desktop 2>&1 | tee verify-desktop.log; then
+            echo "::error::verify:desktop a échoué — lignes en erreur :"
+            grep -E "✖|✘|ERROR|Error:|error TS|npm error|échec" verify-desktop.log | tail -25 | sed 's/^/::error::/'
+            exit 1
+          fi
 
       # `tee` + annotations : le journal complet reste dans l'artefact, et les
       # lignes d'erreur sont réémises en `::error::` — visibles via l'API des
