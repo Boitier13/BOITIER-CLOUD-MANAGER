@@ -2952,6 +2952,73 @@ check('compte réel : corbeille contrôlée annoncée', /Corbeille contrôlée/.
   screen.window.close();
 }
 
+/* --- Telegram : connexion en deux temps, aucun quota inventé ------------ */
+{
+  const calls = [];
+  let connected = false;
+  const info = { accountId: 'telegram-4242', name: 'Alice', phone: '+2250700000000', usedBytes: 12, quotaBytes: 0, status: 'connected' };
+  const screen = await parcours({ label: 'Telegram', bridge: {
+    platform: 'win32', ready: async () => true,
+    google: { status: async () => ({ configured: true }), accounts: async () => [], onDownload: () => () => {}, list: async () => { calls.push('google-list'); return []; }, recent: async () => [], search: async () => [], shared: async () => [] },
+    telegram: {
+      accounts: async () => (connected ? [info] : []),
+      apiEnv: async () => false,
+      beginLogin: async (apiId, apiHash, phone) => { calls.push(['begin', apiId, apiHash, phone]); return { step: 'code' }; },
+      submitCode: async (code) => { calls.push(['code', code]); connected = true; return { step: 'ok', account: info }; },
+      submitPassword: async () => ({ step: 'ok', account: info }),
+      cancelLogin: async () => {},
+      disconnect: async (id) => { calls.push(['disconnect', id]); connected = false; },
+      list: async (id, folder) => { calls.push(['list', id, folder]); return [{ id: 'tgf_1', name: 'preuve.txt', kind: 'file', size: 12, modified: new Date().toISOString() }]; },
+      search: async () => [], recent: async () => [], usage: async () => ({ usedBytes: 12, quotaBytes: 0 }),
+    },
+  }});
+  const nav = [...screen.doc.querySelectorAll('.cloud-item')].find((e) => e.textContent.includes('Telegram'));
+  if (nav) await screen.click(nav);
+  const add = [...screen.doc.querySelectorAll('button')].find((e) => e.textContent.includes('Connecter Telegram'));
+  check('Telegram : fournisseur et bouton de connexion visibles', Boolean(nav && add));
+  if (add) await screen.click(add);
+  const setInput = (id, value) => {
+    const input = screen.doc.querySelector(id);
+    if (!input) return;
+    Object.getOwnPropertyDescriptor(screen.window.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new screen.window.Event('input', { bubbles: true }));
+  };
+  setInput('#tg-api-id', '12345');
+  setInput('#tg-api-hash', 'hashdetest1234567890');
+  setInput('#tg-phone', '+225 07 00 00 00 00');
+  await new Promise((r) => setTimeout(r, 100));
+  const receive = [...screen.doc.querySelectorAll('button')].find((e) => e.textContent.trim() === 'Recevoir le code');
+  if (receive) await screen.click(receive);
+  await new Promise((r) => setTimeout(r, 100));
+  check('Telegram : identifiants API et numéro transmis au pont',
+    calls.some((c) => Array.isArray(c) && c[0] === 'begin' && c[1] === '12345' && c[3] === '+225 07 00 00 00 00'));
+  check('Telegram : fenêtre au code après l’envoi', Boolean(screen.doc.querySelector('#tg-code')));
+  setInput('#tg-code', '12345');
+  await new Promise((r) => setTimeout(r, 100));
+  const submit = [...screen.doc.querySelectorAll('button')].find((e) => e.textContent.trim() === 'Se connecter');
+  if (submit) await screen.click(submit);
+  await new Promise((r) => setTimeout(r, 150));
+  check('Telegram : code transmis et compte ajouté',
+    calls.some((c) => Array.isArray(c) && c[0] === 'code' && c[1] === '12345') && screen.text().includes('1 compte connecté'));
+  check('Telegram : aucun quota inventé — « Quota indisponible »',
+    screen.text().includes('Quota indisponible'));
+  const open = [...screen.doc.querySelectorAll('button')].find((e) => e.textContent.trim() === 'Ouvrir');
+  if (open) await screen.click(open);
+  await new Promise((r) => setTimeout(r, 150));
+  check('Telegram : exploration passe par le pont Telegram',
+    calls.some((c) => Array.isArray(c) && c[0] === 'list' && c[1] === 'telegram-4242') && screen.text().includes('preuve.txt') && !calls.includes('google-list'));
+  if (nav) await screen.click(nav);
+  const disconnect = [...screen.doc.querySelectorAll('button')].find((e) => (e.title ?? '').startsWith('Déconnecter'));
+  if (disconnect) await screen.click(disconnect);
+  const confirm = [...screen.doc.querySelectorAll('button')].find((e) => e.textContent.trim() === 'Déconnecter');
+  if (confirm) await screen.click(confirm);
+  await new Promise((r) => setTimeout(r, 100));
+  check('Telegram : déconnexion du compte dédié',
+    calls.some((c) => Array.isArray(c) && c[0] === 'disconnect' && c[1] === 'telegram-4242') && screen.text().includes('Aucun compte connecté'),
+    `nav=${Boolean(nav)} boutons=${[...screen.doc.querySelectorAll('button')].map((b) => b.textContent.trim() || b.title).filter(Boolean).slice(0, 12).join(' | ')} appels=${JSON.stringify(calls.filter((c) => Array.isArray(c)))}`);
+  screen.window.close();
+}
+
 /* --- Mise à jour : les anciens comptes cohabitent avec TeraBox ----------- */
 {
   const common = { name: 'Compte', email: 'meme@example.test', status: 'connected', usedBytes: 1, quotaBytes: 100, createdAt: '2026-01-01T00:00:00.000Z', seed: 1, localTree: false };

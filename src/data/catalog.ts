@@ -16,7 +16,7 @@
  * Ajouter un fournisseur se fait ici, puis dans `desktop/` : l'interface ne
  * connaît que ces métadonnées et les formes de données communes.
  */
-export type ProviderId = 'gdrive' | 'mega' | 'shadow' | 'terabox';
+export type ProviderId = 'gdrive' | 'mega' | 'shadow' | 'terabox' | 'telegram';
 
 export type AccountStatus = 'connected' | 'syncing' | 'expired';
 
@@ -79,14 +79,26 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     domain: 'mega.nz',
     tagline: 'Chiffré de bout en bout',
   },
+  telegram: {
+    id: 'telegram',
+    name: 'Telegram',
+    prefix: 'TELEGRAM',
+    // Bleu officiel du papier en vol de Telegram.
+    brand: '#2AABEE',
+    // Telegram ne publie aucun quota : la valeur reste nulle jusqu'à la mesure
+    // locale (somme des fichiers indexés du compte).
+    quota: 0,
+    domain: 'telegram.org',
+    tagline: 'Compte personnel MTProto',
+  },
 };
 
-export const PROVIDER_IDS: ProviderId[] = ['gdrive', 'mega', 'shadow', 'terabox'];
+export const PROVIDER_IDS: ProviderId[] = ['gdrive', 'mega', 'shadow', 'terabox', 'telegram'];
 
 export const PROVIDER_LIST: Provider[] = PROVIDER_IDS.map((id) => PROVIDERS[id]);
 
 /** Origine du compte : toujours un fournisseur réel désormais. */
-export type AccountSource = 'google' | 'mega' | 'shadow' | 'terabox';
+export type AccountSource = 'google' | 'mega' | 'shadow' | 'terabox' | 'telegram';
 
 export interface Account {
   id: string;
@@ -109,6 +121,8 @@ export interface Account {
   shadowId?: string;
   teraboxId?: string;
   shadowUrl?: string;
+  /** Identifiant du compte Telegram (id utilisateur, jamais la session). */
+  telegramId?: string;
   /** Photo de profil fournie par Google. */
   avatarUrl?: string;
   /** Espace utilisé provenant des autres fournisseurs (offres professionnelles). */
