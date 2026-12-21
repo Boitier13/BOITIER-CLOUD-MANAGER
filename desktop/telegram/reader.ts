@@ -21,6 +21,16 @@ export interface TelegramIdentity {
 }
 
 /** Un fichier du compte : le message document, normalisé. */
+/** Corps lisible d'un morceau de fichier volumineux (> 2 Go, TDrive). */
+export interface TelegramPart {
+  messageId: number;
+  docId: string;
+  docAccessHash: string;
+  fileReference: Buffer;
+  dcId: number;
+  size: number;
+}
+
 export interface TelegramEntry {
   /** Id du message — sert d'identifiant fichier pour l'interface. */
   messageId: number;
@@ -37,6 +47,11 @@ export interface TelegramEntry {
   mimeType: string;
   /** Date d'envoi (millisecondes epoch). */
   date: number;
+  /**
+   * Fichier volumineux TDrive (plusieurs messages) : morceaux à lire à
+   * la suite pour reconstituer le contenu.Absent = fichier en un seul message.
+   */
+  morceaux?: TelegramPart[];
 }
 
 /** Canal Telegram proposé lors du choix du canal de stockage. */
