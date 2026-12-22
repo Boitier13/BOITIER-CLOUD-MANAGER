@@ -283,7 +283,8 @@ export interface BoitierBridge {
     accounts(): Promise<GoogleAccountInfo[]>;
     /** État du coffre chiffré : comptes réellement enregistrés (sans jetons). */
     report(): Promise<GoogleVaultReport>;
-    connect(): Promise<GoogleAccountInfo>;
+    /** `email` (optionnel) : compte présélectionné (login_hint de la fiche). */
+    connect(email?: string): Promise<GoogleAccountInfo>;
     disconnect(accountId: string): Promise<void>;
     list(accountId: string, folderId: string): Promise<GoogleFile[]>;
     search(accountId: string, term: string): Promise<GoogleFile[]>;
@@ -428,7 +429,41 @@ export interface BoitierBridge {
     uploadFolder(accountId: string, folderId: string): Promise<TelegramUploadResult>;
     onUpload(listener: (event: TelegramUploadEvent) => void): () => void;
   };
+  /**
+   * Fiche d'import des comptes (`fiche-comptes*.json`) : choix du fichier,
+   * import en rafale avec rapport ligne à ligne, suppression du fichier
+   * choisi. Le chemin reste côté processus principal — l'écran ne peut pas
+   * nommer lui-même un fichier à lire ou à effacer.
+   */
+  fiche?: {
+    /** Boîte de dialogue du système puis validation de la fiche. */
+    choisir(): Promise<FicheChoix>;
+    /** Connecte les comptes un à un ; les mises à jour arrivent par onLigne. */
+    importer(): Promise<{ erreur?: string; lignes?: FicheLigne[] }>;
+    /** Supprime la dernière fiche choisie (jamais un chemin venu de l'écran). */
+    supprimer(): Promise<boolean>;
+    onLigne(listener: (ligne: FicheLigne) => void): () => void;
+  };
 }
+
+/** Une ligne du rapport d'import de fiche. */
+export type FicheLigne = {
+  id: string;
+  fournisseur: 'mega' | 'terabox' | 'shadow' | 'google' | 'telegram';
+  libelle: string;
+  statut: 'attente' | 'encours' | 'ok' | 'echec';
+  detail?: string;
+};
+
+/** Résultat de la boîte de dialogue de choix de fiche. */
+export type FicheChoix =
+  | { annule: true }
+  | { erreur: string }
+  | {
+      chemin: string;
+      lignes: FicheLigne[];
+      telegramApi: { apiId?: string; apiHash?: string };
+    };
 
 declare global {
   interface Window {

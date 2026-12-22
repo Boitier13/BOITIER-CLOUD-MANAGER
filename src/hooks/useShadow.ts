@@ -4,7 +4,7 @@ import { getBridge, type ShadowAccountInfo } from '../lib/bridge';
 import { messageLisible } from '../lib/errors';
 import { useStore } from '../store';
 
-function toAccount(info: ShadowAccountInfo, existing?: Account): Account {
+export function toAccount(info: ShadowAccountInfo, existing?: Account): Account {
   return {
     id: existing?.id ?? `shadow-real-${info.accountId}`,
     provider: 'shadow', source: 'shadow', shadowId: info.accountId, shadowUrl: info.url,

@@ -109,6 +109,7 @@ export function runLoopbackFlow(
   config: OAuthConfig,
   openUrl: (url: string) => void,
   timeoutMs = 5 * 60_000,
+  loginHint?: string,
 ): Promise<CallbackResult> {
   const pkce = createPkcePair();
   const state = randomUrlSafe(24);
@@ -201,6 +202,9 @@ export function runLoopbackFlow(
       authorizeUrl.searchParams.set('access_type', 'offline');
       authorizeUrl.searchParams.set('prompt', 'consent');
       authorizeUrl.searchParams.set('include_granted_scopes', 'true');
+      // Import de fiche : le compte demandé est présélectionné — l'utilisateur
+      // ne valide que l'autorisation, sans rechercher l'adresse.
+      if (loginHint) authorizeUrl.searchParams.set('login_hint', loginHint);
       openUrl(authorizeUrl.toString());
     });
   });
