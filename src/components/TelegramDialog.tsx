@@ -19,16 +19,19 @@ export function TelegramDialog({
   onClose,
   onConnected,
   reconnect,
+  fiche,
 }: {
   onClose: () => void;
   onConnected: () => void;
   reconnect?: Account;
+  /** Prédéfini par la fiche d'import : numéro et identifiants API. */
+  fiche?: { apiId?: string; apiHash?: string; telephone?: string };
 }) {
   const { begin, code, password, annuler } = useTelegramConnect();
   const [etape, setEtape] = useState<Etape>('identifiants');
-  const [apiId, setApiId] = useState('');
-  const [apiHash, setApiHash] = useState('');
-  const [phone, setPhone] = useState(reconnect?.email ?? '');
+  const [apiId, setApiId] = useState(fiche?.apiId ?? '');
+  const [apiHash, setApiHash] = useState(fiche?.apiHash ?? '');
+  const [phone, setPhone] = useState(fiche?.telephone ?? reconnect?.email ?? '');
   const [codeSaisi, setCodeSaisi] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
   const [busy, setBusy] = useState(false);

@@ -157,9 +157,19 @@ export class GoogleService {
    * déjà connecté ne doit pas créer une seconde entrée pointant vers le même
    * Drive. La vue porte `alreadyConnected` pour que l'interface puisse le dire.
    */
-  async connect(): Promise<AccountView> {
+  /**
+   * Connexion d'un compte Google (boucle locale + consentement navigateur).
+   * `options.email` sert de `login_hint` : la page Google présélectionne le
+   * compte de la fiche d'import au lieu d'afficher la liste.
+   */
+  async connect(options?: { email?: string }): Promise<AccountView> {
     const config = await this.config();
-    const callback = await runLoopbackFlow(config, this.options.openExternal);
+    const callback = await runLoopbackFlow(
+      config,
+      this.options.openExternal,
+      5 * 60_000,
+      options?.email,
+    );
     const tokens: OAuthTokens = await exchangeCode(
       config,
       callback.code,

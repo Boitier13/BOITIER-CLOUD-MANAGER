@@ -4,7 +4,7 @@ import { getBridge, type TelegramAccountInfo } from '../lib/bridge';
 import { messageLisible } from '../lib/errors';
 import { useStore } from '../store';
 
-function toAccount(info: TelegramAccountInfo, existing?: Account): Account {
+export function toAccount(info: TelegramAccountInfo, existing?: Account): Account {
   return {
     id: existing?.id ?? `telegram-real-${info.accountId}`,
     provider: 'telegram',

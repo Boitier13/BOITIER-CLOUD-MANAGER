@@ -4,7 +4,7 @@ import { getBridge, type TeraBoxAccountInfo } from '../lib/bridge';
 import { messageLisible } from '../lib/errors';
 import { useStore } from '../store';
 
-function toAccount(info: TeraBoxAccountInfo, existing?: Account): Account {
+export function toAccount(info: TeraBoxAccountInfo, existing?: Account): Account {
   return {
     id: existing?.id ?? `terabox-real-${info.accountId}`, provider: 'terabox', source: 'terabox', teraboxId: info.accountId,
     name: existing?.name ?? info.name, email: info.name, status: info.status,

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowDownToLine,
   Check,
+  FileUp,
   FolderCog,
   FolderOpen,
   KeyRound,
@@ -19,6 +20,7 @@ import {
 import { useStore } from '../store';
 import { formatBytes, formatDecimal, formatNumber } from '../lib/format';
 import { Modal } from '../components/Modal';
+import { FicheImportDialog } from '../components/FicheImportDialog';
 import { BrandMark } from '../components/BrandMark';
 import { useToast } from '../components/toast';
 import { getBridge, isDesktop, type GoogleVaultReport } from '../lib/bridge';
@@ -35,6 +37,7 @@ export function Settings() {
   const { state, dispatch } = useStore();
   const toast = useToast();
   const [resetOpen, setResetOpen] = useState(false);
+  const [ficheOuverte, setFicheOuverte] = useState(false);
   /**
    * Contenu réel du coffre chiffré.
    *
@@ -515,6 +518,40 @@ export function Settings() {
 
         <section className="settings-group">
           <div className="settings-group__head">
+            <FileUp size={13} />
+            <span className="settings-group__title">Fiche de comptes</span>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row__text">
+              <div className="settings-row__label">Importer une fiche de comptes</div>
+              <div className="settings-row__desc">
+                Connecte en rafale les comptes listés dans un fichier fiche-comptes.json
+                (MEGA, TeraBox, Shadow Drive, Google, Telegram) avec un rapport compte par
+                compte. Les mots de passe deviennent des sessions chiffrées par Windows —
+                la fiche peut être supprimée après l’import.
+              </div>
+            </div>
+            <div className="settings-row__control">
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={!isDesktop()}
+                title={
+                  isDesktop()
+                    ? 'Choisir la fiche à importer'
+                    : 'Disponible dans l’application Windows'
+                }
+                onClick={() => setFicheOuverte(true)}
+              >
+                <FileUp size={12} />
+                Importer…
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-group">
+          <div className="settings-group__head">
             <RefreshCw size={13} />
             <span className="settings-group__title">Mises à jour</span>
           </div>
@@ -642,6 +679,10 @@ export function Settings() {
           </div>
         </section>
       </div>
+
+      {ficheOuverte ? (
+        <FicheImportDialog onClose={() => setFicheOuverte(false)} />
+      ) : null}
 
       {resetOpen ? (
         <Modal

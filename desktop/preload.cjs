@@ -54,7 +54,8 @@ contextBridge.exposeInMainWorld('boitier', {
     setClient: (clientId, clientSecret) => invoke('google:set-client', clientId, clientSecret),
     accounts: () => invoke('google:accounts'),
     report: () => invoke('google:report'),
-    connect: () => invoke('google:connect'),
+    // `email` (optionnel) = login_hint pour l'import de fiche.
+    connect: (email) => invoke('google:connect', email),
     disconnect: (accountId) => invoke('google:disconnect', accountId),
     list: (accountId, folderId) => invoke('google:list', accountId, folderId),
     search: (accountId, term) => invoke('google:search', accountId, term),
@@ -181,6 +182,17 @@ contextBridge.exposeInMainWorld('boitier', {
       const handler = (_event, event) => listener(event);
       ipcRenderer.on('telegram:upload-event', handler);
       return () => ipcRenderer.removeListener('telegram:upload-event', handler);
+    },
+  },
+  /* Fiche de comptes : choix du fichier, import en rafale, suppression. */
+  fiche: {
+    choisir: () => invoke('fiche:choose'),
+    importer: () => invoke('fiche:import'),
+    supprimer: () => invoke('fiche:delete'),
+    onLigne: (listener) => {
+      const handler = (_event, ligne) => listener(ligne);
+      ipcRenderer.on('fiche:event', handler);
+      return () => ipcRenderer.removeListener('fiche:event', handler);
     },
   },
 });

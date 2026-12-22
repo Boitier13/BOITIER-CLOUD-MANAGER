@@ -5,7 +5,7 @@
  */
 
 import { ipcMain, shell, type BrowserWindow, dialog } from 'electron';
-import { writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { GoogleService } from './google/service.ts';
 import { isAllowedExternalUrl } from '../src/lib/driveLinks.ts';
@@ -20,6 +20,7 @@ import type { TelegramService, TelegramUploadEvent } from './telegram/service.ts
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { log, logPath, sinceStart } from './log.ts';
 import type { ExpectedRemoteFile } from './remote-trash.ts';
+import { importerLesComptes, lireFiche, planifier } from './fiche.ts';
 
 export const channels = {
   status: 'google:status',
@@ -148,6 +149,11 @@ export const channels = {
   updateDownload: 'update:download',
   updateInstall: 'update:install',
   updateEvent: 'update:event',
+  /** Fiche d'import des comptes (fiche-comptes*.json). */
+  ficheChoose: 'fiche:choose',
+  ficheImport: 'fiche:import',
+  ficheDelete: 'fiche:delete',
+  ficheEvent: 'fiche:event',
 } as const;
 
 
@@ -195,7 +201,7 @@ function trashRequest(value: unknown): {
 let registered = false;
 
 export function registerIpc(
-  _win: BrowserWindow,
+  win: BrowserWindow,
   service: GoogleService,
   updater: Updater,
   mega?: { session: MegaSession; service: MegaService },
@@ -240,7 +246,8 @@ export function registerIpc(
   );
   handle(channels.accounts, () => service.accounts());
   handle(channels.report, () => service.report());
-  handle(channels.connect, () => service.connect());
+  handle(channels.connect, (email?: string) =>
+    service.connect(email ? { email: String(email) } : undefined));
   handle(channels.disconnect, (accountId: string) => service.disconnect(String(accountId)));
   handle(channels.list, (accountId: string, folderId: string) =>
     service.list(String(accountId), String(folderId)),
@@ -340,8 +347,8 @@ export function registerIpc(
         title: 'Fichier à envoyer sur MEGA',
         properties: ['openFile', 'multiSelections'] as const,
       };
-      const resultat = _win
-        ? await dialog.showOpenDialog(_win, { ...options, properties: [...options.properties] })
+      const resultat = win
+        ? await dialog.showOpenDialog(win, { ...options, properties: [...options.properties] })
         : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
       if (resultat.canceled || !resultat.filePaths.length) return { sent: 0 };
       for (const chemin of resultat.filePaths) {
@@ -354,7 +361,7 @@ export function registerIpc(
   if (terabox) {
     handle(channels.teraboxAccounts, () => terabox.accounts());
     handle(channels.teraboxConnect, async (name: string, expectedId?: string) => {
-      const secret = await loginTeraBox(_win);
+      const secret = await loginTeraBox(win);
       return terabox.connect(secret, String(name ?? ''), expectedId ? String(expectedId) : undefined);
     });
     handle(channels.teraboxDisconnect, (id: string) => terabox.disconnect(String(id)));
@@ -449,8 +456,8 @@ export function registerIpc(
         title: 'Fichiers à envoyer sur Telegram',
         properties: ['openFile', 'multiSelections'] as const,
       };
-      const resultat = _win
-        ? await dialog.showOpenDialog(_win, { ...options, properties: [...options.properties] })
+      const resultat = win
+        ? await dialog.showOpenDialog(win, { ...options, properties: [...options.properties] })
         : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
       if (resultat.canceled || !resultat.filePaths.length) {
         return { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
@@ -462,8 +469,8 @@ export function registerIpc(
         title: 'Dossier à envoyer sur Telegram (arborescence conservée)',
         properties: ['openDirectory'] as const,
       };
-      const resultat = _win
-        ? await dialog.showOpenDialog(_win, { ...options, properties: [...options.properties] })
+      const resultat = win
+        ? await dialog.showOpenDialog(win, { ...options, properties: [...options.properties] })
         : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
       if (resultat.canceled || !resultat.filePaths.length) {
         return { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
@@ -549,8 +556,8 @@ export function registerIpc(
           : { name: 'Rapport HTML (PDF / Word)', extensions: ['html', 'htm'] },
       ],
     };
-    const result = _win
-      ? await dialog.showSaveDialog(_win, options)
+    const result = win
+      ? await dialog.showSaveDialog(win, options)
       : await dialog.showSaveDialog(options);
     if (result.canceled || !result.filePath) return null;
     await writeFile(result.filePath, content, 'utf8');
@@ -561,6 +568,85 @@ export function registerIpc(
   handle(channels.updateCheck, () => updater.check());
   handle(channels.updateDownload, () => updater.download());
   handle(channels.updateInstall, () => updater.install());
+
+  /* ------------------------------------------------------------------
+   * Fiche de comptes (fiche-comptes*.json) : choix, import en rafale,
+   * suppression. Le chemin choisi vit ici, en mémoire : le renderer ne
+   * peut pas nommer lui-même un fichier à lire ou à effacer.
+   * ---------------------------------------------------------------- */
+  let ficheChemins: string | null = null;
+  let ficheEnCours = false;
+
+  handle(channels.ficheChoose, async () => {
+    const choix = await dialog.showOpenDialog(win, {
+      title: 'Choisir la fiche de comptes',
+      filters: [{ name: 'Fiche JSON', extensions: ['json'] }],
+      properties: ['openFile'],
+    });
+    const chemin = choix.canceled || !choix.filePaths[0] ? null : choix.filePaths[0];
+    if (!chemin) return { annule: true as const };
+    let texte: string;
+    try {
+      texte = await readFile(chemin, 'utf8');
+    } catch {
+      return { erreur: 'Fichier illisible.' };
+    }
+    const { entrees, erreurs } = lireFiche(texte);
+    if (erreurs.length) return { erreur: erreurs.join('  ·  ') };
+    ficheChemins = chemin;
+    return {
+      chemin,
+      lignes: planifier(entrees),
+      telegramApi: {
+        ...(entrees.telegram.apiId ? { apiId: entrees.telegram.apiId } : {}),
+        ...(entrees.telegram.apiHash ? { apiHash: entrees.telegram.apiHash } : {}),
+      },
+    };
+  });
+
+  handle(channels.ficheImport, async () => {
+    if (!ficheChemins) return { erreur: 'Aucune fiche choisie.' };
+    if (ficheEnCours) return { erreur: 'Un import est déjà en cours.' };
+    ficheEnCours = true;
+    try {
+      let texte: string;
+      try {
+        texte = await readFile(ficheChemins, 'utf8');
+      } catch {
+        return { erreur: 'Fichier illisible.' };
+      }
+      const { entrees, erreurs } = lireFiche(texte);
+      if (erreurs.length) return { erreur: erreurs.join('  ·  ') };
+      const lignes = await importerLesComptes(entrees, {
+        mega,
+        shadow,
+        google: service,
+        terabox,
+        ouvrirTeraBox: () => loginTeraBox(win),
+        pousser: (ligne) => {
+          if (!win.isDestroyed()) win.webContents.send(channels.ficheEvent, ligne);
+        },
+      });
+      return { lignes };
+    } catch (cause) {
+      return { erreur: cause instanceof Error ? cause.message : 'Import impossible.' };
+    } finally {
+      ficheEnCours = false;
+    }
+  });
+
+  handle(channels.ficheDelete, async () => {
+    // Seul le fichier choisi par la boîte de dialogue ci-dessus est visé,
+    // et il doit rester un .json : aucune suppression au gré du renderer.
+    if (!ficheChemins || !ficheChemins.endsWith('.json')) return false;
+    try {
+      await rm(ficheChemins, { force: true });
+      ficheChemins = null;
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
   /**
    * Choix du dossier de destination par la boîte de dialogue du système.
@@ -575,8 +661,8 @@ export function registerIpc(
       properties: ['openDirectory', 'createDirectory'] as const,
       ...(current ? { defaultPath: current } : {}),
     };
-    const result = _win
-      ? await dialog.showOpenDialog(_win, { ...options, properties: [...options.properties] })
+    const result = win
+      ? await dialog.showOpenDialog(win, { ...options, properties: [...options.properties] })
       : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
     return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
   });
@@ -592,9 +678,9 @@ export function registerIpc(
   // Ouvre un dossier dans l'explorateur (pas seulement le sélectionner).
   // Taille du texte : zoom natif de la fenêtre, conservé par l'interface.
   handle(channels.setZoom, (factor: number) => {
-    if (!_win) return false;
+    if (!win) return false;
     const value = Math.min(2, Math.max(0.8, Number(factor) || 1));
-    _win.webContents.setZoomFactor(value);
+    win.webContents.setZoomFactor(value);
     return true;
   });
 
