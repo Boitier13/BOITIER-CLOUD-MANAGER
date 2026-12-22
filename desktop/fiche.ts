@@ -56,17 +56,48 @@ function messageDe(cause: unknown): string {
 }
 
 /**
+ * Localise l'erreur JSON : ligne/colonne quand V8 donne la position,
+ * sinon un extrait du message — jamais un « invalide » sans explication.
+ */
+function detailJson(cause: unknown, texte: string): string {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  const position = /at position (\d+)/.exec(message);
+  if (position) {
+    const index = Number(position[1]);
+    const avant = texte.slice(0, index);
+    const ligne = avant.split('\n').length;
+    const colonne = index - avant.lastIndexOf('\n');
+    return `(erreur à la ligne ${ligne}, colonne ${colonne})`;
+  }
+  const propre = message.replace(/\s+/g, ' ').trim();
+  return `(${propre.slice(0, 160)})`;
+}
+
+/**
  * Lit et valide une fiche. Renvoie toutes les erreurs d'un coup (chemins
  * du type `mega[0].email`) : l'utilisateur corrige d'un seul regard, sans
  * import à moitié fait.
  */
 export function lireFiche(texte: string): { entrees: EntreesFiche; erreurs: string[] } {
   const erreurs: string[] = [];
+  // UTF-8 BOM : accepté (certains éditeurs de Windows en écrivent un).
+  // NUL en masse = UTF-16 : illisible tel quel, on le dit explicitement
+  // plutôt que de renvoyer un JSON « invalide » incompréhensible.
+  if (texte.charCodeAt(0) === 0xfeff) texte = texte.slice(1);
+  if (texte.includes(String.fromCharCode(0))) {
+    return {
+      entrees: entreesVides(),
+      erreurs: ['Encodage non pris en charge (UTF-16 ?) : réenregistrez le fichier en UTF-8.'],
+    };
+  }
   let brut: unknown;
   try {
     brut = JSON.parse(texte);
-  } catch {
-    return { entrees: entreesVides(), erreurs: ['Le fichier n’est pas un JSON valide.'] };
+  } catch (cause) {
+    return {
+      entrees: entreesVides(),
+      erreurs: [`Le fichier n’est pas un JSON valide. ${detailJson(cause, texte)}`],
+    };
   }
   if (!brut || typeof brut !== 'object' || Array.isArray(brut)) {
     return { entrees: entreesVides(), erreurs: ['La fiche doit être un objet JSON.'] };

@@ -92,6 +92,26 @@ assert.ok(
   lireFiche('{ pas du json').erreurs[0].includes('JSON'),
   'JSON cassé signalé en français',
 );
+
+{
+  // UTF-8 BOM : accepté (Notepad++/VS Code peuvent en écrire un).
+  const { erreurs } = lireFiche('\uFEFF' + JSON.stringify(FICHE_VALIDE));
+  assert.deepEqual(erreurs, [], 'BOM toléré');
+}
+
+{
+  // UTF-16 lu en utf8 : pleins de NUL — message explicite, pas un JSON
+  // « invalide » sans explication.
+  const utf16 = Buffer.from('{"version":1}', 'utf16le').toString('utf8');
+  const { erreurs } = lireFiche(utf16);
+  assert.ok(erreurs[0].includes('UTF-8'), 'UTF-16 signalé clairement');
+}
+
+{
+  // L'erreur JSON indique la ligne : correction sans devinette.
+  const { erreurs } = lireFiche('{bad}');
+  assert.ok(/ligne \d+/.test(erreurs[0]), `ligne affichée : ${erreurs[0]}`);
+}
 assert.ok(
   lireFiche('{"version":1}').erreurs.some((e) => e.includes('aucun compte')),
   'fiche vide signalée',
