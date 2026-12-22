@@ -15,3 +15,8 @@ google-accounts.enc
 
 # Installeurs produits par electron-builder
 release/
+
+# Fiche d'import des comptes (secrets) : jamais poussée sur GitHub.
+# Le modèle vierge reste versionné, tout le reste est exclu.
+fiche-comptes*.json
+!fiche-comptes.exemple.json
