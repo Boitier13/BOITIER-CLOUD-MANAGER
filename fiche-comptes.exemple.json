@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "remarque": "FICHE D'IMPORT — copiez ce fichier en « fiche-comptes.json », remplacez les exemples par vos vrais comptes, puis importez-le depuis l'app (bouton « Importer une fiche »). Ne la placez JAMAIS dans un dossier synchronisé (OneDrive, Dropbox…) ni dans un dépôt Git. Après l'import réussi, supprimez-la. Les mots de passe ne servent qu'à la connexion puis sont remplacés par des sessions chiffrées (jamais conservés en clair).",
+  "mega": [
+    { "email": "REMPLACER@exemple.com", "motDePasse": "REMPLACER" }
+  ],
+  "terabox": [
+    { "email": "REMPLACER@exemple.com", "motDePasse": "REMPLACER" }
+  ],
+  "shadowDrive": [
+    {
+      "nom": "REMPLACER — Shadow Drive principal",
+      "url": "https://drive.shadow.tech/remote.php/dav/files/VOTRE-IDENTIFIANT/",
+      "utilisateur": "REMPLACER@exemple.com",
+      "jeton": "REMPLACER — jeton créé sur drive.shadow.tech (icône Sync → nouveau jeton)"
+    }
+  ],
+  "google": {
+    "emails": []
+  },
+  "telegram": {
+    "apiId": 0,
+    "apiHash": "REMPLACER — obtenu sur my.telegram.org",
+    "comptes": [{ "telephone": "+2250700000000" }]
+  }
+}
