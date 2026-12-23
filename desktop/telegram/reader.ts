@@ -6,6 +6,8 @@
  * Telegram n'a pas de corbeille, toute suppression y serait définitive.
  */
 
+import type { SourceOctets } from '../passerelle.ts';
+
 /** Canal privé de stockage (créé à la connexion, chiffré dans le coffre). */
 export interface TelegramStorage {
   channelId: string;
@@ -97,6 +99,18 @@ export interface TelegramSession {
     localPath: string,
     size: number,
     onProgress: (received: number) => void,
+  ): Promise<TelegramEntry>;
+  /**
+   * Téléverse un fichier lu à la volée : les morceaux viennent de `source`
+   * (aucun disque local), dans l'ordre, puis le message est publié.
+   */
+  sendFileFromSource(
+    storage: TelegramStorage,
+    dir: string,
+    name: string,
+    size: number,
+    source: SourceOctets,
+    onProgress: (sent: number) => void,
   ): Promise<TelegramEntry>;
   /**
    * Flux de lecture par morceaux à partir de l'octet `from` : la reprise

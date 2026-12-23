@@ -341,6 +341,22 @@ export interface BoitierBridge {
     cancel(id: string): Promise<void>;
     inspect?(accountId: string, fileId: string): Promise<GoogleFile>;
     trash?(request: RemoteFileTrashRequest): Promise<RemoteFileTrashResult>;
+    /**
+     * Passerelle TeraBox → Telegram : les octets partent de TeraBox vers
+     * Telegram sans jamais transiter par le disque local. Chaque `item.id`
+     * devient l'identifiant de sa ligne dans la file de transferts.
+     */
+    sendToTelegram(request: {
+      telegramId: string;
+      items: {
+        id: string;
+        accountId: string;
+        fileId: string;
+        name: string;
+        size: number;
+        dir: string;
+      }[];
+    }): Promise<TelegramUploadResult>;
   };
   shadow?: {
     accounts(): Promise<ShadowAccountInfo[]>;

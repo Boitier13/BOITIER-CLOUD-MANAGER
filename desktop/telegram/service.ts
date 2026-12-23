@@ -22,12 +22,14 @@ import {
   fileId,
   joinDir,
   messageIdOf,
+  normalizeDir,
   pathId,
 } from './paths.ts';
 import { DownloadManager, relativeDir, type DownloadEvent } from '../google/downloads.ts';
 import type { FolderPlan } from '../google/tree.ts';
 import { mimeFromName, sortRemoteFiles, type RemoteFile } from '../mega/files.ts';
 import { messageLisible } from '../../src/lib/errors.ts';
+import type { SourceOctets } from '../passerelle.ts';
 
 /** Titre du canal privé où l'application range les fichiers du compte. */
 export const STORAGE_TITLE = 'BOITIER CLOUD MANAGER';
@@ -56,6 +58,20 @@ export interface TelegramUploadResult {
   failed: number;
   skipped: number;
   totalBytes: number;
+}
+
+/**
+ * Fichier à envoyer depuis une source d'octets — la passerelle
+ * TeraBox → Telegram : rien ne transite par le disque local.
+ */
+export interface SourceUploadItem {
+  /** Identifiant choisi par l'interface : sert d'identifiant d'événement. */
+  id: string;
+  name: string;
+  size: number;
+  dir: string;
+  /** Ouvre la source d'octets, juste avant l'envoi de ce fichier. */
+  ouvrir: () => Promise<SourceOctets>;
 }
 
 export interface TelegramServiceOptions {
@@ -721,6 +737,103 @@ export class TelegramService {
           status: 'error',
           received: 0,
           size: file.size,
+          message: messageLisible(cause),
+        });
+      }
+    }
+    if (result.sent > 0) {
+      const entries = this.indexes.get(id);
+      if (entries) {
+        const usedBytes = entries.reduce((sum, entry) => sum + entry.size, 0);
+        await this.vault.change((accounts) =>
+          accounts.map((stored) => (stored.id === id ? { ...stored, usedBytes } : stored)),
+        );
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Envoie des fichiers lus à la volée (passerelle TeraBox → Telegram).
+   *
+   * Même cadence que `sendAll` : un fichier après l'autre, événements
+   * `tgu-…` pour la file de transferts, index et usage du coffre mis à jour.
+   * Chaque source est ouverte juste avant son envoi puis fermée, y compris
+   * en cas d'échec — aucun octet n'est écrit sur le disque.
+   */
+  async uploadFromSources(
+    id: string,
+    items: SourceUploadItem[],
+  ): Promise<TelegramUploadResult> {
+    const result: TelegramUploadResult = { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
+    if (!Array.isArray(items) || !items.length) return result;
+    if (items.length > 200) throw new Error('Trop de fichiers d’un coup : envoyez-en moins de 200.');
+    const { session, account } = await this.session(id);
+    for (const item of items) {
+      if (item.size > this.maxUploadBytes) {
+        result.skipped += 1;
+        this.publish({
+          id: item.id,
+          accountId: id,
+          name: item.name,
+          status: 'error',
+          received: 0,
+          size: item.size,
+          message: 'Fichier trop volumineux pour Telegram (limite de 2 Go).',
+        });
+        continue;
+      }
+      this.publish({
+        id: item.id,
+        accountId: id,
+        name: item.name,
+        status: 'running',
+        received: 0,
+        size: item.size,
+      });
+      let dernierEmis = 0;
+      try {
+        const source = await item.ouvrir();
+        const entry = await session.sendFileFromSource(
+          account.storage,
+          normalizeDir(item.dir),
+          item.name,
+          item.size,
+          source,
+          (sent) => {
+            const maintenant = Date.now();
+            if (maintenant - dernierEmis < UPLOAD_THROTTLE_MS) return;
+            dernierEmis = maintenant;
+            this.publish({
+              id: item.id,
+              accountId: id,
+              name: item.name,
+              status: 'running',
+              received: Math.min(sent, item.size),
+              size: item.size,
+            });
+          },
+        );
+        this.appendEntry(id, entry);
+        result.sent += 1;
+        result.totalBytes += item.size;
+        this.publish({
+          id: item.id,
+          accountId: id,
+          name: item.name,
+          status: 'done',
+          received: item.size,
+          size: item.size,
+        });
+      } catch (cause) {
+        result.failed += 1;
+        this.publish({
+          id: item.id,
+          accountId: id,
+          name: item.name,
+          status: 'error',
+          received: 0,
+          size: item.size,
           message: messageLisible(cause),
         });
       }

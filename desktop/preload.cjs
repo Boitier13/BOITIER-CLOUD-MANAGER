@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('boitier', {
     recent: (id, limit) => invoke('terabox:recent', id, limit),
     usage: (id) => invoke('terabox:usage', id),
     plan: (id, folder) => invoke('terabox:plan', id, folder),
+    sendToTelegram: (request) => invoke('terabox:send-to-telegram', request),
     prepareFolders: (base, paths) => invoke('terabox:prepare-folders', base, paths),
     download: (request) => invoke('terabox:download', request),
     inspect: (id, file) => invoke('terabox:inspect', id, file),

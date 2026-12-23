@@ -7,6 +7,7 @@
 import { TeraBoxVault, type TeraBoxStoredAccount } from './vault.ts';
 import { TeraBoxWebClient } from './web-client.ts';
 import type { TeraBoxEntry, TeraBoxReader, WebReaderFactory } from './provider.ts';
+import { sourceSequentielle, type FluxBrut, type SourceOctets } from '../passerelle.ts';
 import { mkdir } from 'node:fs/promises';
 import { DownloadManager, relativeDir, type DownloadEvent } from '../google/downloads.ts';
 import type { FolderPlan } from '../google/tree.ts';
@@ -177,6 +178,58 @@ export class TeraBoxService {
   pause(id: string) { this.transfers?.pause(id); }
   async resume(id: string) { const account = this.transferAccounts.get(id); return account && this.transfers ? this.transfers.resume(id, account) : false; }
   async cancel(id: string) { await this.transfers?.cancel(id); this.transferAccounts.delete(id); }
+
+  /**
+   * Source d'octets pour la passerelle Telegram : le lien TeraBox est ouvert
+   * une fois, lu strictement dans l'ordre, jamais écrit sur le disque.
+   *
+   * Le lien sensible reste dans le processus principal ; en cas de coupure en
+   * cours de flux, la seule reprise propre est de relancer l'envoi (aucune
+   * plage HTTP n'est promise par ce service).
+   */
+  async source(accountId: string, fileId: string): Promise<SourceOctets> {
+    const reader = await this.client(accountId);
+    if (!reader.fileMeta || !reader.openContent) {
+      throw new Error('Passerelle TeraBox indisponible pour ce compte.');
+    }
+    const meta = await reader.fileMeta(decodePath(fileId));
+    const controleur = new AbortController();
+    const ouvrir = async (): Promise<FluxBrut> => {
+      const reponse = await reader.openContent!(
+        meta.url,
+        meta.size,
+        meta.name,
+        controleur.signal,
+      );
+      if (!reponse.body) throw new Error('TeraBox a renvoyé un fichier vide.');
+      const lecteur = reponse.body.getReader();
+      return {
+        async suivant() {
+          try {
+            const { done, value } = await lecteur.read();
+            return done ? null : value;
+          } catch {
+            if (controleur.signal.aborted) {
+              throw new Error('Envoi TeraBox interrompu.');
+            }
+            throw new Error('Flux TeraBox interrompu : relancez l’envoi.');
+          }
+        },
+        fermer() {
+          void lecteur.cancel().catch(() => undefined);
+        },
+      };
+    };
+    const interne = sourceSequentielle(ouvrir);
+    return {
+      lire: (offset, longueur) => interne.lire(offset, longueur),
+      fermer: () => {
+        controleur.abort();
+        interne.fermer();
+      },
+    };
+  }
+
   async plan(id: string, folderId: string): Promise<FolderPlan> {
     const client = await this.client(id);
     const pending = [{ path: decodePath(folderId), relative: '', depth: 0 }];

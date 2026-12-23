@@ -814,6 +814,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => { stop(); stopQueue(); };
   }, []);
 
+  // Progression des envois Telegram — dont la passerelle TeraBox → Telegram,
+  // dont les lignes vivent dans la même file de transferts que les autres.
+  useEffect(() => {
+    const bridge = getBridge();
+    if (!bridge?.telegram?.onUpload) return;
+    const stop = bridge.telegram.onUpload((event) => {
+      dispatch({
+        type: 'downloads/progress',
+        updates: [
+          {
+            id: event.id,
+            status: event.status,
+            received: event.received,
+            size: event.size,
+            speed: 0,
+            ...(event.message ? { message: event.message } : {}),
+          },
+        ],
+      });
+    });
+    return stop;
+  }, []);
+
   useEffect(() => { setTransferLimit(state.settings.concurrent); }, [state.settings.concurrent]);
 
   // Thème appliqué à la racine du document.

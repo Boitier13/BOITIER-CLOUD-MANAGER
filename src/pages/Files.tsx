@@ -608,6 +608,77 @@ export function Files() {
     toast.push(`${plural(items.length, 'téléchargement')} démarré${items.length > 1 ? 's' : ''}`, 'ok');
   };
 
+  /**
+   * Passerelle TeraBox → Telegram : les octets partent de TeraBox vers
+   * Telegram sans transiter par le disque. La ligne apparaît aussitôt dans
+   * la file de transferts, pilotée par les événements d'envoi.
+   */
+  const envoyerSelectionVersTelegram = () => {
+    const bridge = getBridge();
+    const cible = state.accounts.find((compte) => compte.provider === 'telegram');
+    if (!bridge?.terabox?.sendToTelegram || !cible) {
+      toast.push('Connectez d’abord un compte Telegram pour la passerelle', 'warn');
+      return;
+    }
+    const fichiers = rows.filter((row) => selected.has(row.node.id) && !row.node.children);
+    if (!fichiers.length) {
+      toast.push('Sélectionnez des fichiers TeraBox (ouvrez les dossiers)', 'warn');
+      return;
+    }
+    const items = fichiers.map((row) => ({
+      id: `pw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      accountId: row.accountId,
+      fileId: row.node.id,
+      name: row.node.name,
+      size: row.node.size,
+      dir: row.path.slice(0, -1).join('/'),
+    }));
+    dispatch({
+      type: 'downloads/add',
+      items: fichiers.map((row, index) =>
+        createDownload({
+          id: items[index].id,
+          name: row.node.name,
+          type: row.node.type,
+          size: row.node.size,
+          provider: 'terabox',
+          accountId: row.accountId,
+          accountName: `${account.name} → Telegram`,
+          path: row.path,
+          seed: row.node.name.length * 7 + row.node.size,
+        }),
+      ),
+    });
+    setSelected(new Set());
+    void bridge.terabox
+      .sendToTelegram({ telegramId: cible.id, items })
+      .then((resultat) => {
+        const morceaux: string[] = [];
+        if (resultat.sent) morceaux.push(`${resultat.sent} envoyé${resultat.sent > 1 ? 's' : ''}`);
+        if (resultat.failed) morceaux.push(`${resultat.failed} échec${resultat.failed > 1 ? 's' : ''}`);
+        if (resultat.skipped) morceaux.push(`${resultat.skipped} trop volumineux (2 Go max)`);
+        toast.push(
+          morceaux.length ? `Passerelle : ${morceaux.join(', ')}` : 'Passerelle sans envoi',
+          resultat.failed || resultat.skipped ? 'warn' : 'ok',
+        );
+      })
+      .catch((cause: Error) => {
+        const motif = cause.message || 'Passerelle TeraBox → Telegram impossible';
+        dispatch({
+          type: 'downloads/progress',
+          updates: items.map((item) => ({
+            id: item.id,
+            status: 'error' as const,
+            received: 0,
+            size: item.size,
+            speed: 0,
+            message: motif,
+          })),
+        });
+        toast.push(motif, 'error');
+      });
+  };
+
   return (
     <div className="page">
       <div className="page-head">
@@ -1171,6 +1242,17 @@ export function Files() {
                   <Download size={12} />
                   Télécharger
                 </button>
+                {account.provider === 'terabox' ? (
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    title="Envoyer les fichiers sélectionnés vers Telegram, sans passer par le disque"
+                    onClick={envoyerSelectionVersTelegram}
+                  >
+                    <Upload size={12} />
+                    Vers Telegram
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="icon-btn"
