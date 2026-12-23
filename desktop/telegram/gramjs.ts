@@ -11,7 +11,10 @@ import { Api, TelegramClient } from 'telegram';
 import { StringSession } from 'telegram/sessions/index.js';
 import { computeCheck } from 'telegram/Password.js';
 import { CustomFile } from 'telegram/client/uploads.js';
-import { FileMigrateError } from 'telegram/errors/index.js';
+import { generateRandomBytes, readBigIntFromBuffer } from 'telegram/Helpers.js';
+import { getAppropriatedPartSize } from 'telegram/Utils.js';
+import { FileMigrateError, FloodWaitError } from 'telegram/errors/index.js';
+import type { SourceOctets } from '../passerelle.ts';
 import type {
   TelegramChannelChoice,
   TelegramEntry,
@@ -312,6 +315,113 @@ export class GramSession implements TelegramSession {
     const entry = entryFromMessage(message);
     if (!entry) throw new Error('Telegram a publié le message sans fichier.');
     return { ...entry, name, dir };
+  }
+
+  /**
+   * Téléverse un fichier lu à la volée : aucun disque, aucun temporaire.
+   *
+   * Les morceaux sont poussés un par un par `SaveFilePart` /
+   * `SaveBigFilePart` depuis la source (la passerelle TeraBox → Telegram),
+   * puis le message est publié avec le fichier déjà téléversé. La source est
+   * lue dans l'ordre exact — c'est ce qui tient en une seule connexion HTTP.
+   */
+  async sendFileFromSource(
+    storage: TelegramStorage,
+    dir: string,
+    name: string,
+    size: number,
+    source: SourceOctets,
+    onProgress: (sent: number) => void,
+  ): Promise<TelegramEntry> {
+    if (!Number.isInteger(size) || size <= 0) {
+      throw new Error('Fichier vide : envoi Telegram impossible.');
+    }
+    const entity = await this.channelEntity(storage);
+    const fileId = readBigIntFromBuffer(generateRandomBytes(8), true, true);
+    const grand = size > 10 * 1024 * 1024;
+    const taillePartie = getAppropriatedPartSize(bigInt(size)) * 1024;
+    const nbParties = Math.floor((size + taillePartie - 1) / taillePartie);
+    // Lecture séquentielle côté source : quatre envois en vol suffisent, sans
+    // multiplier les connexions vers le fournisseur d'origine.
+    const ouvriers = Math.min(4, Math.max(1, nbParties));
+    let envoyes = 0;
+    try {
+      for (let debut = 0; debut < nbParties; debut += ouvriers) {
+        const fin = Math.min(debut + ouvriers, nbParties);
+        const lot: { index: number; octets: Buffer }[] = [];
+        for (let index = debut; index < fin; index += 1) {
+          const debutOctet = index * taillePartie;
+          const finOctet = Math.min((index + 1) * taillePartie, size);
+          lot.push({
+            index,
+            octets: await source.lire(debutOctet, finOctet - debutOctet),
+          });
+        }
+        await Promise.all(
+          lot.map(async ({ index, octets }) => {
+            for (;;) {
+              let sender;
+              try {
+                sender = await this.client.getSender(this.client.session.dcId);
+                await sender.send(
+                  grand
+                    ? new Api.upload.SaveBigFilePart({
+                        fileId,
+                        filePart: index,
+                        fileTotalParts: nbParties,
+                        bytes: octets,
+                      })
+                    : new Api.upload.SaveFilePart({
+                        fileId,
+                        filePart: index,
+                        bytes: octets,
+                      }),
+                );
+                break;
+              } catch (cause) {
+                // Mêmes reprises que GramJS : connexion retombée (pause puis
+                // rejeu du morceau déjà lu) et FloodWait (attente imposée).
+                if (sender && !sender.isConnected()) {
+                  await new Promise((ranger) => setTimeout(ranger, 1000));
+                  continue;
+                }
+                if (cause instanceof FloodWaitError) {
+                  await new Promise((ranger) =>
+                    setTimeout(ranger, cause.seconds * 1000),
+                  );
+                  continue;
+                }
+                throw cause;
+              }
+            }
+            envoyes += octets.length;
+            onProgress(envoyes);
+          }),
+        );
+      }
+      const fichier = grand
+        ? new Api.InputFileBig({
+            id: fileId,
+            parts: nbParties,
+            name,
+          })
+        : new Api.InputFile({
+            id: fileId,
+            parts: nbParties,
+            name,
+            md5Checksum: '',
+          });
+      const message = await this.client.sendFile(entity, {
+        file: fichier,
+        caption: dir,
+        forceDocument: true,
+      });
+      const entry = entryFromMessage(message);
+      if (!entry) throw new Error('Telegram a publié le message sans fichier.');
+      return { ...entry, name, dir };
+    } finally {
+      source.fermer();
+    }
   }
 
   async openStream(

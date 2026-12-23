@@ -84,6 +84,7 @@ export const channels = {
   teraboxPause: 'terabox:pause',
   teraboxResume: 'terabox:resume',
   teraboxCancel: 'terabox:cancel',
+  teraboxSendToTelegram: 'terabox:send-to-telegram',
   shadowAccounts: 'shadow:accounts',
   shadowConnect: 'shadow:connect',
   shadowDisconnect: 'shadow:disconnect',
@@ -196,6 +197,72 @@ function trashRequest(value: unknown): {
     fileId,
     expected: { name, size, ...(modified ? { modified } : {}) },
   };
+}
+
+/**
+ * Valide une demande de passerelle TeraBox → Telegram à la frontière IPC.
+ *
+ * Chaque fichier porte son identifiant d'événement (choisi par l'interface,
+ * qui affiche la ligne dans la file de transferts) et son chemin TeraBox
+ * encodé — le lien sensible n'est jamais reçu ici, il est refait côté
+ * processus principal au moment de l'ouverture.
+ */
+function passerelleRequest(
+  value: unknown,
+  terabox: TeraBoxService,
+  telegram: TelegramService,
+) {
+  if (!value || typeof value !== 'object') {
+    throw new Error('Passerelle TeraBox → Telegram invalide.');
+  }
+  const request = value as { telegramId?: unknown; items?: unknown };
+  const telegramId = String(request.telegramId ?? '');
+  if (!telegramId || telegramId.length > 512) {
+    throw new Error('Compte Telegram manquant pour la passerelle.');
+  }
+  if (!Array.isArray(request.items) || !request.items.length || request.items.length > 200) {
+    throw new Error('Sélection invalide : de 1 à 200 fichiers.');
+  }
+  const items = request.items.map((value) => {
+    if (!value || typeof value !== 'object') {
+      throw new Error('Fichier de la passerelle invalide.');
+    }
+    const item = value as {
+      id?: unknown;
+      accountId?: unknown;
+      fileId?: unknown;
+      name?: unknown;
+      size?: unknown;
+      dir?: unknown;
+    };
+    const id = String(item.id ?? '');
+    const accountId = String(item.accountId ?? '');
+    const fileId = String(item.fileId ?? '');
+    const name = String(item.name ?? '');
+    const size = Number(item.size);
+    const dir = String(item.dir ?? '');
+    if (!id || id.length > 200 || !accountId || accountId.length > 512) {
+      throw new Error('Fichier de la passerelle invalide.');
+    }
+    if (!fileId || fileId.length > 8192 || fileId === 'root') {
+      throw new Error('Fichier TeraBox invalide pour la passerelle.');
+    }
+    if (!name || name.length > 255 || !Number.isSafeInteger(size) || size <= 0) {
+      throw new Error('Fichier de la passerelle invalide.');
+    }
+    if (dir.length > 1000) throw new Error('Dossier Telegram trop long.');
+    return { id, accountId, fileId, name, size, dir };
+  });
+  return telegram.uploadFromSources(
+    telegramId,
+    items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      size: item.size,
+      dir: item.dir,
+      ouvrir: () => terabox.source(item.accountId, item.fileId),
+    })),
+  );
 }
 
 let registered = false;
@@ -378,6 +445,13 @@ export function registerIpc(
     handle(channels.teraboxPause, (id: string) => terabox.pause(String(id)));
     handle(channels.teraboxResume, (id: string) => guarded(String(id), () => terabox.resume(String(id)), () => terabox.pause(String(id))));
     handle(channels.teraboxCancel, (id: string) => terabox.cancel(String(id)));
+  }
+
+  // Passerelle TeraBox → Telegram : les deux services doivent être présents.
+  if (terabox && telegram) {
+    handle(channels.teraboxSendToTelegram, (request: unknown) =>
+      passerelleRequest(request, terabox, telegram),
+    );
   }
 
   if (shadow) {
