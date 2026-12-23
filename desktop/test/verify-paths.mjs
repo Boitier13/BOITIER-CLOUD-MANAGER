@@ -134,6 +134,24 @@ if (existsSync(mainBundle)) {
     existsSync(module.resolvePreload(join(root, 'desktop', 'dist'))),
   );
 
+  // Clé safeStorage : la0.29.0 a déplacé <userData> en changeant app.name et
+  // rendu tous les coffres illisibles. Le dossier est désormais figé sur celui
+  // qui porte `<userData>/Local State` (voir resolveUserDataDir).
+  const appData = 'C:/Users/depot/AppData/Roaming';
+  check(
+    'userData : repli sur le nom historique',
+    module.resolveUserDataDir(appData, () => false) === join(appData, 'boitier-cloud-manager'),
+  );
+  check(
+    'userData : le dossier qui porte la clé prime',
+    module.resolveUserDataDir(appData, (p) => p.endsWith(join('Boitier Cloud Manager', 'Local State'))) ===
+      join(appData, 'Boitier Cloud Manager'),
+  );
+  check(
+    'userData : l’ancien dossier l’emporte sur le nouveau',
+    module.resolveUserDataDir(appData, () => true) === join(appData, 'boitier-cloud-manager'),
+  );
+
   // Emplacement dans l'application installée (resources/app.asar).
   const packaged = module.resolveRendererDir('/opt/app/resources/app.asar/desktop/dist');
   check(
