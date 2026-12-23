@@ -1,8 +1,9 @@
 {
   "name": "boitier-cloud-manager",
   "private": true,
-  "version": "0.28.1",
-  "description": "BOITIER CLOUD MANAGER — gestionnaire local multi-cloud (Google Drive, MEGA, Shadow Drive et TeraBox)",
+  "productName": "Boitier Cloud Manager",
+  "version": "0.29.0",
+  "description": "Boitier Cloud Manager — gestionnaire local multi-cloud (Google Drive, MEGA, Shadow Drive et TeraBox)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -49,7 +50,7 @@
   "main": "desktop/dist/main.cjs",
   "build": {
     "appId": "com.boitier.cloudmanager",
-    "productName": "BOITIER CLOUD MANAGER",
+    "productName": "Boitier Cloud Manager",
     "copyright": "© Boitier13",
     "directories": {
       "output": "release",
@@ -78,7 +79,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "BOITIER-CLOUD-MANAGER-${version}-setup.${ext}",
+      "artifactName": "Boitier-Cloud-Manager-${version}-setup.${ext}",
       "verifyUpdateCodeSignature": false
     },
     "nsis": {
@@ -87,8 +88,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "BOITIER CLOUD MANAGER",
-      "uninstallDisplayName": "BOITIER CLOUD MANAGER",
+      "shortcutName": "Boitier Cloud Manager",
+      "uninstallDisplayName": "Boitier Cloud Manager",
       "deleteAppDataOnUninstall": false
     },
     "publish": [

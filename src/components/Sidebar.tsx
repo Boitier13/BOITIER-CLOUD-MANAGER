@@ -64,8 +64,8 @@ export function Sidebar({ onNavigate }: SidebarProps) {
           <BrandMark size={19} />
         </span>
         <span className="brand__text">
-          <span className="brand__name">BOITIER</span>
-          <span className="brand__sub">CLOUD MANAGER</span>
+          <span className="brand__name">Boitier</span>
+          <span className="brand__sub">Cloud Manager</span>
         </span>
       </div>
 

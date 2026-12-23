@@ -82,7 +82,7 @@ interface CallbackResult {
 }
 
 const SUCCESS_PAGE = `<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<title>BOITIER CLOUD MANAGER</title></head>
+<title>Boitier Cloud Manager</title></head>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#e8e4dc;font:14px/1.6 'Segoe UI',system-ui,sans-serif">
 <div style="text-align:center;max-width:420px;padding:32px">
 <div style="width:38px;height:38px;border-radius:10px;background:#d2b283;color:#101114;display:grid;place-items:center;margin:0 auto 18px;font-weight:600">B</div>
@@ -91,7 +91,7 @@ const SUCCESS_PAGE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"
 </div></body></html>`;
 
 const ERROR_PAGE = (message: string) => `<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<title>BOITIER CLOUD MANAGER</title></head>
+<title>Boitier Cloud Manager</title></head>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#e8e4dc;font:14px/1.6 'Segoe UI',system-ui,sans-serif">
 <div style="text-align:center;max-width:420px;padding:32px">
 <h1 style="font-size:17px;font-weight:600;margin:0 0 8px">Connexion interrompue</h1>

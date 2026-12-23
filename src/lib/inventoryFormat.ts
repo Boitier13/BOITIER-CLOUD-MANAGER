@@ -350,8 +350,8 @@ export function inventoryToHtml(entries: InventoryEntry[], generatedAt = new Dat
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Inventaire des clouds — BOITIER CLOUD MANAGER</title>
-<meta name="generator" content="BOITIER CLOUD MANAGER">
+<title>Inventaire des clouds — Boitier Cloud Manager</title>
+<meta name="generator" content="Boitier Cloud Manager">
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -388,7 +388,7 @@ export function inventoryToHtml(entries: InventoryEntry[], generatedAt = new Dat
 </head>
 <body>
 <h1>Inventaire des clouds</h1>
-<p class="meta">Généré par BOITIER CLOUD MANAGER le ${escapeHtml(dateTimeFr.format(generatedAt))} — métadonnées uniquement, aucun contenu de fichier n'a été téléchargé.</p>
+<p class="meta">Généré par Boitier Cloud Manager le ${escapeHtml(dateTimeFr.format(generatedAt))} — métadonnées uniquement, aucun contenu de fichier n'a été téléchargé.</p>
 
 <div class="cards">
   <div class="card"><b>${integerFr.format(summaries.length)}</b><span>compte(s)</span></div>

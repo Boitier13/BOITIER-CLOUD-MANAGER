@@ -659,7 +659,7 @@ export function Settings() {
               <BrandMark size={20} />
             </span>
             <div>
-              <div className="about-block__name">BOITIER CLOUD MANAGER</div>
+              <div className="about-block__name">Boitier Cloud Manager</div>
               <div className="about-block__meta">
                 Application personnelle de gestion multi-cloud · version {__APP_VERSION__}
                 {isDesktop() ? ' (Windows)' : ' (aperçu navigateur)'}

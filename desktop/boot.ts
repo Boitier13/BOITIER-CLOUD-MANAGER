@@ -43,7 +43,7 @@ function reportFatal(origin: string, cause: unknown): void {
   log(`échec (${origin}) : ${detail.replace(/\n/g, ' | ')}`);
   try {
     dialog.showErrorBox(
-      'BOITIER CLOUD MANAGER n’a pas pu démarrer',
+      'Boitier Cloud Manager n’a pas pu démarrer',
       `${detail}\n\nJournal : ${logPath() ?? 'indisponible'}`,
     );
   } catch {

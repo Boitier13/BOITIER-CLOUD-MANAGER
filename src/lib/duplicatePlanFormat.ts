@@ -194,8 +194,8 @@ ${group.candidates.map((candidate) => rowFor(candidate, 'candidate')).join('\n')
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Plan des doublons — BOITIER CLOUD MANAGER</title>
-<meta name="generator" content="BOITIER CLOUD MANAGER">
+<title>Plan des doublons — Boitier Cloud Manager</title>
+<meta name="generator" content="Boitier Cloud Manager">
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -233,7 +233,7 @@ ${group.candidates.map((candidate) => rowFor(candidate, 'candidate')).join('\n')
 </head>
 <body>
 <h1>Plan des doublons à vérifier</h1>
-<p class="meta">Généré par BOITIER CLOUD MANAGER le ${escapeHtml(dateTimeFr.format(generatedAt))} — document de lecture seule : il ne supprime rien.</p>
+<p class="meta">Généré par Boitier Cloud Manager le ${escapeHtml(dateTimeFr.format(generatedAt))} — document de lecture seule : il ne supprime rien.</p>
 
 ${options.partial ? '<div class="danger"><b>Inventaire partiel (interrompu) :</b> ce plan est incomplet. Un exemplaire à conserver peut manquer à l’appel — ne supprimez rien sur cette seule base, relancez un inventaire complet.</div>' : ''}
 
