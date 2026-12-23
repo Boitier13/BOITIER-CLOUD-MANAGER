@@ -34,6 +34,14 @@ const check = (label, ok, detail = '') => {
 
 check('identifiant d’application', /^[a-z0-9.]+\.[a-z0-9.]+$/.test(build.appId ?? ''), build.appId);
 check('nom du produit', build.productName === 'Boitier Cloud Manager', build.productName);
+// Incident de la 0.29.0 : safeStorage range sa clé dans <userData>/Local State ;
+// un userData déplacé (app.name → productName) rend tous les coffres illisibles
+// sans qu'un fichier chiffré bouge. Le dossier doit resté figé.
+const mainSource = readFileSync(join(root, 'desktop', 'main.ts'), 'utf8');
+check(
+  'userData figé sur la clé safeStorage',
+  mainSource.includes("app.setPath('userData', resolveUserDataDir(app.getPath('appData')))"),
+);
 check('cible Windows NSIS x64', JSON.stringify(build.win?.target ?? '').includes('nsis'));
 check('icône Windows présente', existsSync(join(root, build.win?.icon ?? 'build/icon.ico')));
 check('icône source 512 px présente', existsSync(join(root, 'build/icon.png')));

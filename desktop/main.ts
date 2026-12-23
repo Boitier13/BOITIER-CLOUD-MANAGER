@@ -32,7 +32,7 @@ import { GramSession } from './telegram/gramjs.ts';
 import { traceMiseAJour, Updater } from './updater.ts';
 import { loadEnvFile, readGoogleConfig } from './config.ts';
 import { initLog, log, logPath as currentLogPath, sinceStart } from './log.ts';
-import { isTeraBoxTestBuild, resolveDataDir, resolvePreload, resolveRendererDir } from './paths.ts';
+import { isTeraBoxTestBuild, resolveDataDir, resolvePreload, resolveRendererDir, resolveUserDataDir } from './paths.ts';
 import { defaultDownloadDir } from '../src/lib/downloadFolder.ts';
 import type { DownloadEvent } from './google/downloads.ts';
 import { TransferReloadGuard } from './transfer-reload-guard.ts';
@@ -46,6 +46,15 @@ import { endpointsFromEnv } from './google/endpoints.ts';
  */
 const here = __dirname;
 const devServerUrl = process.env.BOITIER_DEV_SERVER_URL;
+
+// Clé de chiffrement : le dossier userData doit rester celui qui détient
+// `<userData>/Local State` (voir resolveUserDataDir). Avant tout appel à
+// safeStorage — la clé s'initialise à la première utilisation, et la 0.29.0
+// avait déplacé ce dossier en changeant app.name. Le profil de test choisit
+// son propre dossier (boot.ts) et n'est pas concerné.
+if (!isTeraBoxTestBuild()) {
+  app.setPath('userData', resolveUserDataDir(app.getPath('appData')));
+}
 
 // Identifiant d'application Windows (`appId` du paquet) : c'est lui qui
 // rattache une notification à l'icône de l'application. S'il manque, Windows
@@ -412,7 +421,10 @@ function unprotect(cipher: Buffer): string | null {
   if (!safeStorage.isEncryptionAvailable()) return null;
   try {
     return safeStorage.decryptString(cipher);
-  } catch {
+  } catch (cause) {
+    // La vraie raison (clé déplacée, fichier altéré…) doit atteindre le
+    // journal : « déchiffrement impossible » seul ne dit pas quoi regarder.
+    log(`déchiffrement impossible : ${cause instanceof Error ? cause.message : String(cause)}`);
     return null;
   }
 }
@@ -433,6 +445,10 @@ function boot(): void {
   } catch {
     log('chiffrement système : état illisible');
   }
+  // Trace le dossier qui porte la clé safeStorage : en cas d'incident, le
+  // journal dit lequel des Local State a servi — sans lui, impossible de
+  // distinguer une clé perdue d'un fichier altéré.
+  log(`données : ${app.getPath('userData')}`);
   const config = readGoogleConfig();
   const vault = new Vault(dataDir ?? resolveDataDir(app.getPath('appData')), protect, unprotect);
   const win = createWindow();
