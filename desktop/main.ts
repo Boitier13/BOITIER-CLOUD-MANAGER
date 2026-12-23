@@ -195,7 +195,10 @@ function createWindow(): BrowserWindow {
     // éviter un aplat sombre devant une interface claire.
     backgroundColor: '#f5f7fb',
     show: false,
-    title: isTeraBoxTestBuild() ? 'BOITIER CLOUD MANAGER — TEST TERABOX' : 'BOITIER CLOUD MANAGER',
+    // Icône de la fenêtre en développement : une fois empaquetée, Windows
+    // prend automatiquement celle de l'exécutable (build/icon.ico).
+    ...(app.isPackaged ? {} : { icon: join(here, '..', '..', 'build', 'icon.png') }),
+    title: isTeraBoxTestBuild() ? 'Boitier Cloud Manager — TEST TERABOX' : 'Boitier Cloud Manager',
     autoHideMenuBar: true,
     webPreferences: {
       preload: resolvePreload(here),

@@ -33,7 +33,7 @@ const check = (label, ok, detail = '') => {
 /* --- 1. Configuration declarée ------------------------------------------- */
 
 check('identifiant d’application', /^[a-z0-9.]+\.[a-z0-9.]+$/.test(build.appId ?? ''), build.appId);
-check('nom du produit', build.productName === 'BOITIER CLOUD MANAGER', build.productName);
+check('nom du produit', build.productName === 'Boitier Cloud Manager', build.productName);
 check('cible Windows NSIS x64', JSON.stringify(build.win?.target ?? '').includes('nsis'));
 check('icône Windows présente', existsSync(join(root, build.win?.icon ?? 'build/icon.ico')));
 check('icône source 512 px présente', existsSync(join(root, 'build/icon.png')));

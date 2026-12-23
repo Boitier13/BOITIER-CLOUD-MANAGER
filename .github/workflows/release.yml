@@ -63,7 +63,7 @@ jobs:
             release/*.exe
             release/latest.yml
             release/*.blockmap
-          name: BOITIER CLOUD MANAGER ${{ github.ref_name }}
+          name: Boitier Cloud Manager ${{ github.ref_name }}
           draft: false
           generate_release_notes: true
         env:
