@@ -1654,7 +1654,11 @@ export function Files() {
                           <span className="cell-name">
                             <TypeIcon type={node.type} size={13} />
                             <span className="cell-name__body">
-                              <span className="cell-name__text">{node.name}</span>
+                              {/* Le nom complet au survol : la colonne est
+                                  rognée en points de suspension. */}
+                              <span className="cell-name__text" title={node.name}>
+                                {node.name}
+                              </span>
                               {searchMode ? (
                                 <span className="cell-name__path">
                                   {PROVIDERS[rowAccount.provider].name} ·{' '}
@@ -1879,7 +1883,9 @@ export function Files() {
             name: lecture.node.name,
             size: lecture.node.size,
             provider: lecture.account.provider,
-            accountId: lecture.account.id,
+            // Id côté fournisseur (le même que les téléchargements) : l'id
+            // « boutique » du coffre n'est pas celui que les services connaissent.
+            accountId: realAccountId(lecture.account) as string,
             fileId: lecture.node.id,
           }}
           onTelecharger={() => {

@@ -46,7 +46,8 @@ interface Props {
 }
 
 const NATIFS = new Set(['mp4', 'm4v', 'mov', 'webm']);
-const TRANSPORT = new Set(['ts', 'm2ts', 'mts']);
+// FLV = même famille que le TS pour mpegts.js (« MPEG2-TS and FLV »).
+const TRANSPORT = new Set(['ts', 'm2ts', 'mts', 'flv']);
 
 function extension(nom: string): string {
   const point = nom.lastIndexOf('.');
