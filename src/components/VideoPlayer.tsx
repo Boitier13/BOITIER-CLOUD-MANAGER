@@ -133,14 +133,55 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
 
   const surCanPlay = (): void => setPret(true);
 
-  const surErreurVideo = (): void => {
+  /**
+   * Échec du lecteur : on interroge soi-même le flux (plage de tête puis
+   * de queue) pour dire *pourquoi* — transport en panne, ou codec que ce
+   * PC ne sait pas décoder (H.265/HEVC, AV1 : VLC les lit, Chromium non
+   * sur une machine sans carte dédiée).
+   */
+  const surErreurVideo = async (): Promise<void> => {
     const video = videoRef.current;
     if (!video?.error) return;
-    if (video.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
-      setErreur('Ce fichier ne peut pas être lu par le lecteur intégré.');
-    } else {
-      setErreur('Le flux n’a pas pu être lu — réessayez.');
+    const code = video.error.code;
+    let detail = '';
+    if (src) {
+      try {
+        const tete = await fetch(src, { headers: { Range: 'bytes=0-65535' } });
+        if (!tete.ok && tete.status !== 206) {
+          detail = `Le serveur de lecture répond ${tete.status}.`;
+        } else {
+          const total = Number(/\/(\d+)$/.exec(tete.headers.get('content-range') ?? '')?.[1] ?? 0);
+          const morceaux = [new Uint8Array(await tete.arrayBuffer())];
+          if (total > 65536) {
+            const pied = await fetch(src, { headers: { Range: `bytes=${total - 65536}-` } });
+            if (pied.ok || pied.status === 206) morceaux.push(new Uint8Array(await pied.arrayBuffer()));
+          }
+          let brut = morceaux[0];
+          if (morceaux.length > 1) {
+            brut = new Uint8Array(morceaux[0].length + morceaux[1].length);
+            brut.set(morceaux[0], 0);
+            brut.set(morceaux[1], morceaux[0].length);
+          }
+          // Un seul octet = un caractère : les quatre caractères du codec
+          // (hvc1, av01…) se cherchent tels quels dans les octets bruts.
+          const texte = new TextDecoder('latin1').decode(brut);
+          if (/hvc1|hev1/.test(texte)) {
+            detail = 'Codec H.265/HEVC détecté : ce PC ne sait pas le décoder — le lecteur système (VLC, Films et TV) le lira après téléchargement.';
+          } else if (/av01/.test(texte)) {
+            detail = 'Codec AV1 détecté : ce PC ne sait pas le décoder — le lecteur système le lira après téléchargement.';
+          }
+        }
+      } catch {
+        detail = 'Serveur de lecture injoignable depuis le lecteur.';
+      }
     }
+    if (!detail) {
+      detail =
+        code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
+          ? 'Format ou codec non pris en charge par le lecteur intégré.'
+          : 'Le flux n’a pas pu être lu — réessayez.';
+    }
+    setErreur(`${detail} (erreur ${code})`);
   };
 
   const relancer = (): void => {
