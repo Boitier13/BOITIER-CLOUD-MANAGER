@@ -50,7 +50,21 @@ function entry(raw: unknown): WebEntry {
   const seconds = numberValue(r.server_mtime, 'date');
   const date = new Date(seconds * 1000);
   if (Number.isNaN(date.getTime())) throw new Error('Date TeraBox invalide.');
-  return { path, name, directory, size, modified: date.toISOString() };
+  // Catégorie de l'API (1 vidéo, 2 audio…) : présente sur les réponses du
+  // site, elle type aussi les fichiers sans extension dans le nom.
+  const categoryRaw = Number(r.category);
+  const category =
+    Number.isFinite(categoryRaw) && categoryRaw >= 1 && categoryRaw <= 7
+      ? categoryRaw
+      : undefined;
+  return {
+    path,
+    name,
+    directory,
+    size,
+    modified: date.toISOString(),
+    ...(category !== undefined ? { category } : {}),
+  };
 }
 async function jsonBounded(response: Response): Promise<Record<string, unknown>> {
   const reader = response.body?.getReader();

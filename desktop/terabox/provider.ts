@@ -9,6 +9,8 @@ export interface TeraBoxEntry {
   directory: boolean;
   size: number;
   modified: string;
+  /** Catégorie TeraBox de l'API (1 vidéo, 2 audio, 3 image, 4 documents). */
+  category?: number;
 }
 
 export interface TeraBoxReader {

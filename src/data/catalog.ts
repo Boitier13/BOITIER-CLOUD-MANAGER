@@ -162,6 +162,17 @@ const EXT_TYPES: Record<string, FileType> = {
   mpg: 'video',
   mpeg: 'video',
   '3gp': 'video',
+  // Formats d'ancienne génération encore présents dans les médiathèques
+  // (divx/rmvb = la « vieille famille AVI », asf/vob/mxf = captures).
+  rmvb: 'video',
+  divx: 'video',
+  ogv: 'video',
+  m2v: 'video',
+  vob: 'video',
+  mxf: 'video',
+  asf: 'video',
+  amv: 'video',
+  '3g2': 'video',
   pdf: 'document',
   doc: 'document',
   docx: 'document',
@@ -196,10 +207,43 @@ const EXT_TYPES: Record<string, FileType> = {
   exe: 'other',
 };
 
+/**
+ * Type d'un fichier à partir des signaux fournisseur, puis du nom.
+ *
+ * - `category` : catégorie TeraBox (1 vidéo, 2 audio, 3 image, 4 documents) —
+ *   le seul signal quand le nom n'a pas d'extension ;
+ * - `mimeType` : mime réel du fournisseur (Telegram envoie le type du
+ *   document) ;
+ * - le nom reste le repli (MEGA, Shadow, Drive sans mime exploitable).
+ */
+export function typeFromProvider(
+  name: string,
+  mimeType?: string,
+  category?: number,
+): FileType {
+  if (category === 1 || category === 6) return 'video';
+  if (category === 2) return 'audio';
+  if (category === 3) return 'image';
+  if (category === 4) return 'document';
+  // Certains fournisseurs n'envoient aucun mime (Shadow, fixtures) :
+  // sans cette garde, un fichier sans mime fait tomber l'exploration.
+  const mime = mimeType ?? '';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.startsWith('image/')) return 'image';
+  return detectType(name);
+}
+
 export function detectType(name: string): FileType {
-  const dot = name.lastIndexOf('.');
+  // Les noms venus des clouds traînent des espaces ou des retours ligne
+  // (« film.mkv ») : sans nettoyage, l'extension rate la table et le fichier
+  // tombe dans « Fichier » sans bouton Lire.
+  const clean = name.trim();
+  const dot = clean.lastIndexOf('.');
   if (dot === -1) return 'other';
-  return EXT_TYPES[name.slice(dot + 1).toLowerCase()] ?? 'other';
+  const ext = clean.slice(dot + 1).trim().toLowerCase();
+  if (!/^[a-z0-9]+$/.test(ext)) return 'other';
+  return EXT_TYPES[ext] ?? 'other';
 }
 
 /* ----------------------------------------------------------------------------
