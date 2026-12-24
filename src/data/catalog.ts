@@ -234,11 +234,82 @@ export function typeFromProvider(
   return detectType(name);
 }
 
+/* ---------------------------------------------------------------------------- *
+ * Nature de lecture d'une vidéo cloud
+ * ----------------------------------------------------------------------------
+ * Le nom d'un fichier cloud ment : doublon posé APRÈS l'extension
+ * (« Épisode 1.mp4._2 »), ou pas d'extension du tout. Deux sources
+ * d'information, dans l'ordre : l'extension nettoyée, puis — si le nom
+ * ne dit rien — la signature des premiers octets du flux.
+ *
+ * Aucune dépendance : ce bloc se teste seul, sans Electron ni réseau.
+ */
+
+export type NatureLecture = 'natif' | 'ts' | 'autre';
+
+const NATIFS = new Set(['mp4', 'm4v', 'mov', 'webm']);
+// FLV = même famille que le TS pour mpegts.js (« MPEG2-TS and FLV »).
+const TRANSPORT = new Set(['ts', 'm2ts', 'mts', 'flv']);
+
+/** « Épisode 1.mp4._2 » → « Épisode 1.mp4 » (doublons des clouds). */
+export function nomSansDoublon(nom: string): string {
+  return nom.replace(/\._\d{1,4}$/, '');
+}
+
+/** Extension en minuscules, après nettoyage du doublon et des espaces. */
+export function extensionPropre(nom: string): string {
+  const propre = nomSansDoublon(nom.trim());
+  const point = propre.lastIndexOf('.');
+  if (point < 0) return '';
+  return propre.slice(point + 1).toLowerCase();
+}
+
+/** Nature déduite de l'extension ; `null` = le nom ne suffit pas. */
+export function natureParExtension(ext: string): NatureLecture | null {
+  if (NATIFS.has(ext)) return 'natif';
+  if (TRANSPORT.has(ext)) return 'ts';
+  return null;
+}
+
+/**
+ * Signature des premiers octets : le conteneur réel quand le nom est muet.
+ * Ne devine jamais un format jouable à tort — hors signature, toujours
+ * « autre » (téléchargement puis lecteur système).
+ */
+export function natureDesOctets(octets: Uint8Array): NatureLecture {
+  const latin1 = (de: number, taille: number): string =>
+    new TextDecoder('latin1').decode(octets.subarray(de, de + taille));
+  // ISO BMFF (MP4 / MOV / M4V) : type de la première boîte à l'octet 4.
+  if (octets.length >= 8) {
+    const marque = latin1(4, 4);
+    if (marque === 'ftyp' || marque === 'styp' || marque === 'moov' || marque === 'mdat') {
+      return 'natif';
+    }
+  }
+  // EBML : WebM (Chromium le lit) ou Matroska (lecture système).
+  if (
+    octets.length >= 4 &&
+    octets[0] === 0x1a &&
+    octets[1] === 0x45 &&
+    octets[2] === 0xdf &&
+    octets[3] === 0xa3
+  ) {
+    const texte = latin1(0, Math.min(octets.length, 512));
+    return texte.includes('webm') ? 'natif' : 'autre';
+  }
+  // FLV : mpegts.js le lit aussi.
+  if (octets.length >= 3 && latin1(0, 3) === 'FLV') return 'ts';
+  // Transport stream : octet de synchro 0x47 (début de paquet, 188 octets).
+  if (octets[0] === 0x47) return 'ts';
+  if (octets.length >= 377 && octets[188] === 0x47 && octets[376] === 0x47) return 'ts';
+  return 'autre';
+}
+
 export function detectType(name: string): FileType {
-  // Les noms venus des clouds traînent des espaces ou des retours ligne
-  // (« film.mkv ») : sans nettoyage, l'extension rate la table et le fichier
-  // tombe dans « Fichier » sans bouton Lire.
-  const clean = name.trim();
+  // Deux pièges de nom, tous deux déjà vus en production : espaces ou
+  // retours ligne après l'extension (« film.mkv »), et marqueur de doublon
+  // APRÈS l'extension (« film.mp4._2 ») qui cachait le vrai format.
+  const clean = nomSansDoublon(name.trim());
   const dot = clean.lastIndexOf('.');
   if (dot === -1) return 'other';
   const ext = clean.slice(dot + 1).trim().toLowerCase();

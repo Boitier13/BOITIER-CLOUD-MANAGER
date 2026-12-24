@@ -20,6 +20,14 @@ assert.equal(detectType('sans-extension'), 'other');
 assert.equal(detectType('notes.txt'), 'document');
 assert.equal(detectType('archive.7z'), 'archive');
 
+// Marqueur de doublon APRÈS l'extension (« ._2 ») : l'extension réelle
+// doit être lue quand même — c'est le cas Black Clover.
+assert.equal(detectType('Black Clover - Saison 1 - Episode 1.mkv._2'), 'video');
+assert.equal(detectType('film.ts._2 '), 'video');
+assert.equal(detectType('capture.flv._12'), 'video');
+assert.equal(detectType('ancien.avi._2'), 'video');
+assert.equal(detectType('sans ext._2'), 'other');
+
 // — 2. Catégorie TeraBox ——————————————————————————————————————————
 const SANS_EXT = 'Black Clover - Saison 1 - Episode 1';
 const OCTET = 'application/octet-stream';
