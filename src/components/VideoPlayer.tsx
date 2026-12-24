@@ -101,7 +101,34 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
           setNatureDevinee('autre');
           return;
         }
-        setNatureDevinee(natureDesOctets(new Uint8Array(await reponse.arrayBuffer())));
+        // Lecture BORNÉE : même si un serveur renvoyait plus que demandé,
+        // on s'arrête à la première signature utile et on ferme la
+        // connexion — l'analyse ne doit jamais télécharger le fichier.
+        const lecteur = reponse.body?.getReader();
+        let octets = new Uint8Array(0);
+        if (lecteur) {
+          const morceaux: Uint8Array[] = [];
+          let total = 0;
+          while (total < 512) {
+            const lu = await lecteur.read();
+            if (lu.done) break;
+            if (lu.value?.length) {
+              morceaux.push(lu.value);
+              total += lu.value.length;
+            }
+          }
+          void lecteur.cancel();
+          octets = new Uint8Array(total);
+          let pos = 0;
+          for (const morceau of morceaux) {
+            octets.set(morceau, pos);
+            pos += morceau.length;
+          }
+        } else {
+          octets = new Uint8Array(await reponse.arrayBuffer());
+        }
+        if (!vivant) return;
+        setNatureDevinee(natureDesOctets(octets));
       } catch {
         if (vivant) setNatureDevinee('autre');
       }

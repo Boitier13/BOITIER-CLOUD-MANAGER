@@ -73,21 +73,33 @@ function mimeDuNom(nom: string): string {
 }
 
 /**
- * Début de plage demandé par le client : en-tête `Range: bytes=N-` en
- * priorité, puis paramètre `?from=` (le dé-muxage TS l'utilise). Une
- * demande malformée est ignorée (on répond200 complet, conforme RFC).
+ * Plage demandée par le client : en-tête `Range: bytes=N-M` en priorité,
+ * puis paramètre `?from=` (le dé-muxage TS l'utilise). Le bornage `M`
+ * compte : l'analyse de signature du lecteur demande `bytes=0-1023`, et
+ * sans le fin on renverrait le fichier entier (des minutes d'attente sur
+ * un gros fichier, pour1 Ko utile). Un suffixe (`bytes=-N`) ou une
+ * demande malformée est ignorée (plage complète, conforme RFC).
  */
-function departDemande(req: IncomingMessage, url: URL): number {
+function plageDemandee(
+  req: IncomingMessage,
+  url: URL,
+): { depart: number; fin: number | null } {
   const entete = req.headers.range;
   if (typeof entete === 'string') {
-    // `bytes=N-` et `bytes=N-M` : le départ nous suffit. Un suffixe
-    // (`bytes=-N`) ou une demande exotique n'est pas utilisé par nos
-    // clients : on laisse la logique répondre par le paramètre `from`.
-    const plage = /^bytes=(\d+)-/.exec(entete.trim());
-    if (plage) return Number(plage[1]);
+    const plage = /^bytes=(\d+)-(\d*)$/.exec(entete.trim());
+    if (plage) {
+      const depart = Number(plage[1]);
+      const brut = plage[2] === '' ? null : Number(plage[2]);
+      const fin =
+        brut !== null && Number.isFinite(brut) && brut >= depart ? brut : null;
+      return { depart, fin };
+    }
   }
   const brut = Number(url.searchParams.get('from') ?? 0);
-  return Number.isFinite(brut) && brut > 0 ? Math.floor(brut) : 0;
+  return {
+    depart: Number.isFinite(brut) && brut > 0 ? Math.floor(brut) : 0,
+    fin: null,
+  };
 }
 
 function cors(res: ServerResponse): void {
@@ -140,6 +152,58 @@ async function pump(res: ServerResponse, corps: FluxStream['body']): Promise<voi
 }
 
 /**
+ * Pompe exactement `octets` octets puis referme la source : une plage
+ * bornée ne doit jamais tirer le fichier entier derrière elle.
+ */
+async function pumpBorne(
+  res: ServerResponse,
+  corps: FluxStream['body'],
+  octets: number,
+): Promise<void> {
+  if (estWebStream(corps)) {
+    const lecteur = corps.getReader();
+    let restant = octets;
+    try {
+      while (restant > 0) {
+        const { value, done } = await lecteur.read();
+        if (done) break;
+        if (!value?.length) continue;
+        const morceau = value.length <= restant ? value : value.subarray(0, restant);
+        restant -= morceau.length;
+        if (!res.write(morceau)) await once(res, 'drain');
+      }
+      // Coupe la source : sur un fichier de353 Mo, laisser la connexion
+      // ouverte épuiserait le fournisseur pour1 Ko demandé.
+      lecteur.cancel().catch(() => undefined);
+      res.end();
+    } catch (cause) {
+      lecteur.cancel().catch(() => undefined);
+      res.destroy(cause instanceof Error ? cause : undefined);
+    }
+    return;
+  }
+  const flux = corps as NodeJS.ReadableStream;
+  try {
+    let restant = octets;
+    for await (const morceauBrut of flux as AsyncIterable<unknown>) {
+      if (restant <= 0) break;
+      const morceau =
+        morceauBrut instanceof Uint8Array
+          ? Buffer.from(morceauBrut)
+          : Buffer.from(String(morceauBrut));
+      const pris = morceau.length <= restant ? morceau : morceau.subarray(0, restant);
+      restant -= pris.length;
+      if (!res.write(pris)) await once(res, 'drain');
+    }
+    res.end();
+  } catch (cause) {
+    res.destroy(cause instanceof Error ? cause : undefined);
+  } finally {
+    arreterCorps(flux);
+  }
+}
+
+/**
  * Crée et démarre le serveur (port éphémère,127.0.0.1).
  * `ouvrir` est fourni par le processus principal et route vers le service
  * du fournisseur concerné — ce module ne connaît aucune session.
@@ -185,7 +249,7 @@ export async function createStreamServer(ouvrir: OuvreurStream): Promise<Serveur
       const compte = decodeURIComponent(compteEnc);
       const fichier = decodeURIComponent(fichierEnc);
       const nom = url.searchParams.get('name') ?? fichier;
-      const depart = departDemande(req, url);
+      const { depart, fin } = plageDemandee(req, url);
 
       let flux: FluxStream;
       try {
@@ -214,12 +278,38 @@ export async function createStreamServer(ouvrir: OuvreurStream): Promise<Serveur
         ),
       );
 
-      if (depart > 0 && flux.start === depart) {
-        // Plage honorée :206 + Content-Range. La taille est connue dans
-        // tous les services ; sans elle, `*` reste conforme.
+      const plageHonoree = flux.start === depart;
+      if (fin !== null && plageHonoree && taille > 0) {
+        // Plage BORNÉE (« bytes=0-1023 » : l'analyse de signature du
+        // lecteur) : quelques octets seulement. Renvoyer le fichier
+        // entier ferait patienter l'analyse des minutes sur un gros
+        // fichier — et épuiserait la session du fournisseur pour1 Ko lu.
+        if (depart >= taille) {
+          res.statusCode = 416;
+          res.setHeader('content-range', `bytes */${taille}`);
+          arreterCorps(flux.body);
+          res.end();
+          return;
+        }
+        const derniere = Math.min(fin, taille - 1);
         res.statusCode = 206;
-        const fin = taille > 0 ? String(taille - 1) : '*';
-        res.setHeader('content-range', `bytes ${depart}-${fin}/${taille > 0 ? String(taille) : '*'}`);
+        res.setHeader('content-range', `bytes ${depart}-${derniere}/${taille}`);
+        res.setHeader('content-length', String(derniere - depart + 1));
+        if (req.method === 'HEAD') {
+          arreterCorps(flux.body);
+          res.end();
+          return;
+        }
+        await pumpBorne(res, flux.body, derniere - depart + 1);
+        return;
+      }
+      if (depart > 0 && plageHonoree) {
+        // Plage honorée :206 + Content-Range (jusqu'à la fin du fichier).
+        // La taille est connue dans tous les services ; sans elle, `*`
+        // reste conforme.
+        res.statusCode = 206;
+        const derniere = taille > 0 ? String(taille - 1) : '*';
+        res.setHeader('content-range', `bytes ${depart}-${derniere}/${taille > 0 ? String(taille) : '*'}`);
         if (taille > 0) res.setHeader('content-length', String(taille - depart));
       } else {
         //200 complet (demande simple, ou plage refusée par le fournisseur).
