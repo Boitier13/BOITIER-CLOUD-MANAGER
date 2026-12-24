@@ -348,12 +348,19 @@ export interface BoitierBridge {
      */
     sendToTelegram(request: {
       telegramId: string;
+      /**
+       * Dossier Telegram de destination choisi dans l'arborescence avant
+       * l'envoi : « root » ou identifiant tg_…. Chaque item garde son chemin
+       * relatif TeraBox ; le processus principal compose le chemin final.
+       */
+      destinationFolderId: string;
       items: {
         id: string;
         accountId: string;
         fileId: string;
         name: string;
         size: number;
+        /** Chemin relatif TeraBox (dossier sélectionné + sous-dossiers). */
         dir: string;
       }[];
     }): Promise<TelegramUploadResult>;

@@ -16,7 +16,13 @@ import type { MegaSession } from './mega/session.ts';
 import type { ShadowService } from './shadow/service.ts';
 import type { TeraBoxService } from './terabox/service.ts';
 import { loginTeraBox } from './terabox/login.ts';
-import type { TelegramService, TelegramUploadEvent } from './telegram/service.ts';
+import type {
+  TelegramService,
+  TelegramUploadEvent,
+  TelegramUploadResult,
+} from './telegram/service.ts';
+import { decodePathId } from './telegram/paths.ts';
+import { composerDir, decouper } from './passerelle.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { log, logPath, sinceStart } from './log.ts';
 import type { ExpectedRemoteFile } from './remote-trash.ts';
@@ -207,21 +213,31 @@ function trashRequest(value: unknown): {
  * encodé — le lien sensible n'est jamais reçu ici, il est refait côté
  * processus principal au moment de l'ouverture.
  */
-function passerelleRequest(
+async function passerelleRequest(
   value: unknown,
   terabox: TeraBoxService,
   telegram: TelegramService,
-) {
+): Promise<TelegramUploadResult> {
   if (!value || typeof value !== 'object') {
     throw new Error('Passerelle TeraBox → Telegram invalide.');
   }
-  const request = value as { telegramId?: unknown; items?: unknown };
+  const request = value as {
+    telegramId?: unknown;
+    destinationFolderId?: unknown;
+    items?: unknown;
+  };
   const telegramId = String(request.telegramId ?? '');
   if (!telegramId || telegramId.length > 512) {
     throw new Error('Compte Telegram manquant pour la passerelle.');
   }
-  if (!Array.isArray(request.items) || !request.items.length || request.items.length > 200) {
-    throw new Error('Sélection invalide : de 1 à 200 fichiers.');
+  // Destination choisie dans l'arborescence Telegram : identifiant « root »
+  // (racine) ou dossier tg_… décodé en chemin réel. La composition avec le
+  // chemin relatif TeraBox est pure et testée (composerDir).
+  const destination = String(request.destinationFolderId ?? '');
+  if (destination.length > 9000) throw new Error('Destination Telegram hors limites.');
+  const destPath = !destination || destination === 'root' ? '' : decodePathId(destination);
+  if (!Array.isArray(request.items) || !request.items.length || request.items.length > 4000) {
+    throw new Error('Sélection invalide : de 1 à 4000 fichiers.');
   }
   const items = request.items.map((value) => {
     if (!value || typeof value !== 'object') {
@@ -247,22 +263,34 @@ function passerelleRequest(
     if (!fileId || fileId.length > 8192 || fileId === 'root') {
       throw new Error('Fichier TeraBox invalide pour la passerelle.');
     }
-    if (!name || name.length > 255 || !Number.isSafeInteger(size) || size <= 0) {
+    // Taille 0 autorisée : un dossier entier contient tôt ou tard un fichier
+    // vide — c'est ce fichier-là qui échouera, pas toute la sélection.
+    if (!name || name.length > 255 || !Number.isSafeInteger(size) || size < 0) {
       throw new Error('Fichier de la passerelle invalide.');
     }
     if (dir.length > 1000) throw new Error('Dossier Telegram trop long.');
-    return { id, accountId, fileId, name, size, dir };
+    return { id, accountId, fileId, name, size, dir: composerDir(destPath, dir) };
   });
-  return telegram.uploadFromSources(
-    telegramId,
-    items.map((item) => ({
-      id: item.id,
-      name: item.name,
-      size: item.size,
-      dir: item.dir,
-      ouvrir: () => terabox.source(item.accountId, item.fileId),
-    })),
-  );
+  const resultat = { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
+  // Telegram refuse plus de 200 fichiers par appel : un dossier entier part
+  // en plusieurs lots consécutifs (découpage testé côté pur).
+  for (const lot of decouper(items, 200)) {
+    const morceau = await telegram.uploadFromSources(
+      telegramId,
+      lot.map((item) => ({
+        id: item.id,
+        name: item.name,
+        size: item.size,
+        dir: item.dir,
+        ouvrir: () => terabox.source(item.accountId, item.fileId),
+      })),
+    );
+    resultat.sent += morceau.sent;
+    resultat.failed += morceau.failed;
+    resultat.skipped += morceau.skipped;
+    resultat.totalBytes += morceau.totalBytes;
+  }
+  return resultat;
 }
 
 let registered = false;
