@@ -173,6 +173,23 @@ try {
       contentCalls.push({ url: String(url), headers: init.headers });
       if (url.pathname === '/redirect') return new Response(null, { status: 302, headers: { location: 'https://evil.example/steal' } });
       if (url.pathname === '/html') return response('failure', { headers: { 'content-type': 'text/html' } });
+      if (url.pathname === '/faux') {
+        // Plage renvoyée avec un départ différent de celui demandé.
+        return new Response('xx', { status: 206, headers: { 'content-range': 'bytes 0-1/12' } });
+      }
+      if (url.pathname === '/ignorer') {
+        // CDN qui ignore les plages : réponse200 complète, quoi qu'on demande.
+        return new Response('hello world!', { status: 200 });
+      }
+      const plage = /^bytes=(\d+)-$/.exec(String(init.headers.range ?? ''));
+      if (plage && url.pathname !== '/ignorer') {
+        // CDN qui honore les plages (comportement documenté du CDN TeraBox).
+        const depart = Number(plage[1]);
+        return new Response('hello world!'.slice(depart), {
+          status: 206,
+          headers: { 'content-range': `bytes ${depart}-11/12` },
+        });
+      }
       return new Response(truncated ? 'short' : 'hello world!', { status: 200 });
     }
     if (url.pathname === '/api/check/login') return response({ errno: 0, uk: 10001 });
@@ -196,6 +213,21 @@ try {
   await assert.rejects(mediaClient.openContent('https://data.terabox.com/redirect', 12, 'fichier.txt', new AbortController().signal), /non autorisé/);
   await assert.rejects(mediaClient.openContent('https://evil.example/file', 12, 'fichier.txt', new AbortController().signal), /non autorisé/);
   await assert.rejects(mediaClient.openContent('https://data.terabox.com/html', 12, 'fichier.txt', new AbortController().signal), /page au lieu/);
+  // Lecture : la plage part bien au CDN, la réponse206 est exacte.
+  const metaLecture = await mediaClient.fileMeta('/fichier.txt');
+  const plage = await mediaClient.openContent(metaLecture.url, metaLecture.size, metaLecture.name, new AbortController().signal, 4);
+  assert.equal(plage.status, 206);
+  assert.equal(await plage.text(), 'o world!');
+  assert.equal(contentCalls.at(-1).headers.range, 'bytes=4-');
+  // CDN qui ignore la plage :200 complet, jamais un corps tronqué.
+  const ignore = await mediaClient.openContent('https://data.terabox.com/ignorer', 12, 'fichier.txt', new AbortController().signal, 4);
+  assert.equal(ignore.status, 200);
+  assert.equal(await ignore.text(), 'hello world!');
+  // Plage approximative du CDN : refusée, pas servie.
+  await assert.rejects(
+    mediaClient.openContent('https://data.terabox.com/faux', 12, 'fichier.txt', new AbortController().signal, 4),
+    /Plage de lecture/,
+  );
   await restored.disconnect(connected.accountId);
   assert.equal((await restored.accounts()).length, 0);
   await writeFile(join(dir, 'terabox-accounts.enc'), 'corrupted');

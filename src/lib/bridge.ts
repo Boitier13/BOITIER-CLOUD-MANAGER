@@ -261,6 +261,12 @@ export interface BoitierBridge {
   /** Ouvre le journal de démarrage ; renvoie son chemin, ou `null`. */
   openLog?: () => Promise<string | null>;
   /**
+   * Lecture locale : adresse de base du serveur de flux (127.0.0.1, jeton
+   * de lancement inclus). `null` quand le serveur est absent — le lecteur
+   * l'annonce alors au lieu d'échouer sur une adresse invalide.
+   */
+  stream?: { base(): Promise<string | null> };
+  /**
    * Enregistre un inventaire (CSV ou HTML) via la boîte de dialogue du
    * système. Renvoie le chemin choisi, ou `null` si l'utilisateur a annulé.
    * Absent dans un navigateur : l'écran retombe sur un téléchargement Blob.

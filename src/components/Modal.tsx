@@ -9,6 +9,8 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   labelledBy?: string;
+  /** Écran large (lecteur vidéo) : le modal de base est étroit. */
+  size?: 'large';
 }
 
 export function Modal({
@@ -18,6 +20,7 @@ export function Modal({
   onClose,
   children,
   footer,
+  size,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = `modal-${title.replace(/\s+/g, '-').toLowerCase()}`;
@@ -61,7 +64,7 @@ export function Modal({
       }}
     >
       <div
-        className="modal"
+        className={`modal${size === 'large' ? ' modal--large' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

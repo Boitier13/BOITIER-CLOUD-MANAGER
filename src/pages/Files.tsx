@@ -16,6 +16,7 @@ import {
   Home as HomeIcon,
   ListFilter,
   MousePointerClick,
+  Play,
   RotateCcw,
   Search,
   SearchX,
@@ -74,6 +75,7 @@ import { chrono } from '../lib/trace';
 import { Meter, TypeIcon } from '../components/visuals';
 import { createDownload } from '../lib/downloads';
 import { FolderDownloadDialog } from '../components/FolderDownloadDialog';
+import { VideoPlayer } from '../components/VideoPlayer';
 import {
   TelegramDestinationDialog,
   type TelegramDestination,
@@ -139,8 +141,31 @@ export function Files() {
     selection: { node: FileNode; path: string[]; accountId: string }[];
     compte: Account;
   }>(null);
+  /** Vidéo en cours de lecture dans le lecteur intégré (flux direct). */
+  const [lecture, setLecture] = useState<{
+    node: FileNode;
+    account: Account;
+    basePath: string[];
+  } | null>(null);
+  /** « Télécharger et ouvrir » : id du transfert à ouvrir une fois complet. */
+  const [ouverture, setOuverture] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  /* Dès le fichier complet, ouverture dans le lecteur système par défaut :
+     `shell.openPath` sur le fichier lui-même, pas sur son dossier. */
+  useEffect(() => {
+    if (!ouverture) return;
+    const item = state.downloads.find((transfert) => transfert.id === ouverture);
+    if (!item || item.status === 'error') {
+      setOuverture(null);
+      return;
+    }
+    if (item.status === 'done' && item.savedPath) {
+      setOuverture(null);
+      void getBridge()?.google.openDirectory?.(item.savedPath);
+      toast.push(`Ouverture de « ${item.name} » dans le lecteur système`, 'ok');
+    }
+  }, [ouverture, state.downloads, toast]);
   const searchRef = useRef<HTMLInputElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   /** Filtre du volet des comptes : avec dix comptes, la liste devient longue. */
@@ -559,6 +584,7 @@ export function Files() {
     nodes: FileNode[],
     basePath: string[] = path,
     source: Account = account,
+    options?: { ouvrirApres?: boolean },
   ) => {
     const downloadable = nodes.filter((node) => !node.children);
     if (!downloadable.length) {
@@ -599,6 +625,9 @@ export function Files() {
     }
 
     dispatch({ type: 'downloads/add', items });
+    // « Télécharger et ouvrir » (conteneur non lu par le lecteur) : le
+    // fichier sera ouvert dans le lecteur système dès qu'il sera complet.
+    if (options?.ouvrirApres && items[0]) setOuverture(items[0].id);
     if (items.length && items[0].remoteId && googleId) {
       const sizes = new Map(downloadable.map((node) => [node.id, node.size]));
       launchDownloads(
@@ -1730,17 +1759,36 @@ export function Files() {
                                 </button>
                               </>
                             ) : (
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                title="Télécharger ce fichier"
-                                aria-label={`Télécharger ${node.name}`}
-                                onClick={() =>
-                                  queueDownloads([node], rowPath.slice(0, -1), rowAccount)
-                                }
-                              >
-                                <Download size={13} />
-                              </button>
+                              <>
+                                {node.type === 'video' && isRealAccount(rowAccount) ? (
+                                  <button
+                                    type="button"
+                                    className="icon-btn"
+                                    title={`Lire « ${node.name} » directement depuis le cloud`}
+                                    aria-label={`Lire ${node.name}`}
+                                    onClick={() =>
+                                      setLecture({
+                                        node,
+                                        account: rowAccount,
+                                        basePath: rowPath.slice(0, -1),
+                                      })
+                                    }
+                                  >
+                                    <Play size={13} />
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="Télécharger ce fichier"
+                                  aria-label={`Télécharger ${node.name}`}
+                                  onClick={() =>
+                                    queueDownloads([node], rowPath.slice(0, -1), rowAccount)
+                                  }
+                                >
+                                  <Download size={13} />
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
@@ -1823,6 +1871,27 @@ export function Files() {
           comptes={state.accounts.filter((compte) => compte.provider === 'telegram')}
           onClose={() => setPasserelleCible(null)}
           onConfirm={(choix) => void lancerPasserelle(choix)}
+        />
+      ) : null}
+      {lecture ? (
+        <VideoPlayer
+          cible={{
+            name: lecture.node.name,
+            size: lecture.node.size,
+            provider: lecture.account.provider,
+            accountId: lecture.account.id,
+            fileId: lecture.node.id,
+          }}
+          onTelecharger={() => {
+            queueDownloads([lecture.node], lecture.basePath, lecture.account);
+          }}
+          onTelechargerEtOuvrir={() => {
+            setLecture(null);
+            queueDownloads([lecture.node], lecture.basePath, lecture.account, {
+              ouvrirApres: true,
+            });
+          }}
+          onClose={() => setLecture(null)}
         />
       ) : null}
     </div>

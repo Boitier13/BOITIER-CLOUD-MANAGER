@@ -46,6 +46,14 @@ contextBridge.exposeInMainWorld('boitier', {
   note: (message) => ipcRenderer.send('desktop:note', message),
   /** Ouvre le journal de démarrage : plus besoin de retrouver le chemin à la main. */
   openLog: () => invoke('desktop:open-log'),
+  /**
+   * Lecture locale : adresse de base du serveur de flux (127.0.0.1, jeton
+   * de lancement). L'interface construit l'URL du fichier ; le processus
+   * principal ouvre lui-même la session du fournisseur.
+   */
+  stream: {
+    base: () => invoke('desktop:stream-base'),
+  },
   /** Enregistre un inventaire CSV/HTML via la boîte de dialogue du système. */
   saveInventoryFile: (suggestedName, content) =>
     invoke('desktop:save-inventory', suggestedName, content),

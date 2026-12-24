@@ -178,16 +178,26 @@ export class TeraBoxWebClient implements TeraBoxReader {
   }
 
   /** Flux sans cookie, URL signée jamais affichée ou enregistrée. */
-  async openContent(url: string, size: number, fileName: string, signal: AbortSignal): Promise<Response> {
+  async openContent(url: string, size: number, fileName: string, signal: AbortSignal, from = 0): Promise<Response> {
     let target: URL;
     try { target = new URL(url); } catch { throw new Error('Lien de téléchargement TeraBox invalide.'); }
+    const depart = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
     for (let hops = 0; hops <= 3; hops += 1) {
       const host = target.hostname.toLowerCase();
       const allowed = ['terabox.com'].some((domain) => host === domain || host.endsWith(`.${domain}`));
       if (target.protocol !== 'https:' || !allowed || target.username || target.password || target.port) throw new Error('Hôte de téléchargement TeraBox non autorisé.');
       let response: Response;
       try {
-        response = await this.send(target, { method: 'GET', redirect: 'manual', signal, headers: { 'user-agent': USER_AGENT, 'accept-encoding': 'identity' } });
+        response = await this.send(target, {
+          method: 'GET',
+          redirect: 'manual',
+          signal,
+          headers: {
+            'user-agent': USER_AGENT,
+            'accept-encoding': 'identity',
+            ...(depart > 0 ? { range: `bytes=${depart}-` } : {}),
+          },
+        });
       } catch (cause) {
         if (signal.aborted) throw cause;
         throw new Error('Téléchargement TeraBox injoignable.');
@@ -199,10 +209,19 @@ export class TeraBoxWebClient implements TeraBoxReader {
         try { target = new URL(location, target); } catch { throw new Error('Redirection de téléchargement TeraBox invalide.'); }
         continue;
       }
-      if (response.status !== 200 || !response.body) throw new Error('TeraBox refuse le téléchargement ou le lien a expiré.');
+      if (![200, 206].includes(response.status) || !response.body) throw new Error('TeraBox refuse le téléchargement ou le lien a expiré.');
+      const partiel = response.status === 206;
       const length = response.headers.get('content-length');
-      if (length !== null && (!/^\d+$/.test(length) || Number(length) !== size)) {
+      if (!partiel && length !== null && (!/^\d+$/.test(length) || Number(length) !== size)) {
         await response.body.cancel(); throw new Error('Le téléchargement TeraBox ne correspond pas à la taille annoncée.');
+      }
+      if (partiel) {
+        // Plage honorée : le départ et le total doivent correspondre au
+        // fichier attendu — une réponse approximative corromprait le saut.
+        const intervalle = /bytes\s+(\d+)-(\d+)\/(\d+)/i.exec(response.headers.get('content-range') ?? '');
+        if (!intervalle || Number(intervalle[1]) !== depart || Number(intervalle[3]) !== size) {
+          await response.body.cancel(); throw new Error('Plage de lecture TeraBox invalide.');
+        }
       }
       const type = response.headers.get('content-type')?.toLowerCase() ?? '';
       if (type.includes('text/html') && !/\.html?$/i.test(fileName)) {
@@ -220,7 +239,7 @@ export class TeraBoxWebClient implements TeraBoxReader {
         },
         async cancel() { await reader.cancel().catch(() => undefined); },
       });
-      return new Response(body, { status: 200 });
+      return new Response(body, { status: partiel ? 206 : 200 });
     }
     throw new Error('Trop de redirections TeraBox.');
   }

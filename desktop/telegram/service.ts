@@ -169,13 +169,8 @@ export class TelegramService {
           const entry = await this.entryById(accountId, remoteFileId);
           return { mimeType: entry.mimeType || mimeFromName(entry.name), size: entry.size };
         },
-        openMedia: async (accountId, remoteFileId, signal, from) => {
-          const entry = await this.entryById(accountId, remoteFileId);
-          const { session } = await this.session(accountId);
-          const body = await session.openStream(entry, from, signal);
-          const start = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
-          return { body, size: entry.size, start, resumed: start > 0 };
-        },
+        openMedia: (accountId, remoteFileId, signal, from) =>
+          this.openMedia(accountId, remoteFileId, from ?? 0, signal),
       },
     });
   }
@@ -435,6 +430,23 @@ export class TelegramService {
   /* ---------------------------------------------------------------------
    * Téléchargements (file de transfert du gestionnaire Google réutilisé)
    * ------------------------------------------------------------------- */
+
+  /**
+   * Flux d'un fichier Telegram pour le lecteur local : pagination déjà
+   * prise en charge par `openStream` (getMessages par morceaux).
+   */
+  async openMedia(
+    accountId: string,
+    remoteFileId: string,
+    from: number,
+    signal: AbortSignal,
+  ): Promise<{ body: ReadableStream<Uint8Array>; size: number; start: number; resumed: boolean }> {
+    const entry = await this.entryById(accountId, remoteFileId);
+    const { session } = await this.session(accountId);
+    const body = await session.openStream(entry, from, signal);
+    const start = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+    return { body, size: entry.size, start, resumed: start > 0 };
+  }
 
   async download(request: {
     id: string;

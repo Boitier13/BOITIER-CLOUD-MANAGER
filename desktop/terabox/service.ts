@@ -54,14 +54,8 @@ export class TeraBoxService {
           const meta = await reader.fileMeta(decodePath(fileId));
           return { mimeType: mimeFromName(meta.name), size: meta.size };
         },
-        openMedia: async (accountId, fileId, signal) => {
-          const reader = await this.client(accountId);
-          if (!reader.fileMeta || !reader.openContent) throw new Error('Téléchargement TeraBox indisponible.');
-          const meta = await reader.fileMeta(decodePath(fileId));
-          const response = await reader.openContent(meta.url, meta.size, meta.name, signal);
-          if (!response.body) throw new Error('Téléchargement TeraBox vide.');
-          return { body: response.body, size: meta.size, start: 0, resumed: false };
-        },
+        openMedia: (accountId, fileId, signal, from) =>
+          this.openMedia(accountId, fileId, from ?? 0, signal),
       } });
     }
   }
@@ -167,6 +161,27 @@ export class TeraBoxService {
     if (!root) throw new Error('Dossier de destination indisponible.');
     for (const path of paths) await mkdir(relativeDir(root, path), { recursive: true });
   }
+  /**
+   * Ouvre le flux d'un fichier pour le lecteur local (et la reprise de
+   * téléchargement) : plage `Range` quand le CDN l'accepte, sinon fichier
+   * complet depuis le début — jamais de corps tronqué présenté comme tel.
+   */
+  async openMedia(
+    accountId: string,
+    fileId: string,
+    from: number,
+    signal: AbortSignal,
+  ): Promise<{ body: ReadableStream<Uint8Array>; size: number; start: number; resumed: boolean }> {
+    const reader = await this.client(accountId);
+    if (!reader.fileMeta || !reader.openContent) throw new Error('Lecture TeraBox indisponible.');
+    const meta = await reader.fileMeta(decodePath(fileId));
+    const depart = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+    const response = await reader.openContent(meta.url, meta.size, meta.name, signal, depart);
+    if (!response.body) throw new Error('Lecture TeraBox : fichier vide.');
+    const partiel = response.status === 206;
+    return { body: response.body, size: meta.size, start: partiel ? depart : 0, resumed: partiel };
+  }
+
   async download(request: { id: string; accountId: string; fileId: string; name: string; size: number; dir?: string; subPath?: string }) {
     if (!this.transfers) throw new Error('Téléchargement TeraBox indisponible.');
     await this.client(request.accountId);
