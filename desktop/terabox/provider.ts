@@ -17,7 +17,12 @@ export interface TeraBoxReader {
   list(path: string): Promise<TeraBoxEntry[]>;
   search(query: string): Promise<TeraBoxEntry[]>;
   fileMeta?(path: string): Promise<{ path: string; name: string; size: number; url: string }>;
-  openContent?(url: string, size: number, fileName: string, signal: AbortSignal): Promise<Response>;
+  /**
+   * Flux du fichier. `from > 0` demande une plage `Range` au CDN (réponse
+   *206) ; si le CDN l'ignore, la réponse reste200 complète et l'appelant
+   * reprend depuis zéro.
+   */
+  openContent?(url: string, size: number, fileName: string, signal: AbortSignal, from?: number): Promise<Response>;
   /** Met un fichier à la corbeille TeraBox ; absent chez un lecteur en lecture seule. */
   trash?(path: string): Promise<void>;
 }

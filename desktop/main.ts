@@ -39,6 +39,7 @@ import { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { Vault } from './google/vault.ts';
 import { GoogleService } from './google/service.ts';
 import { endpointsFromEnv } from './google/endpoints.ts';
+import { demarrerStream, fermerStream } from './stream.ts';
 
 /**
  * Le processus principal est empaqueté en CommonJS : `__dirname` est toujours
@@ -580,6 +581,27 @@ function boot(): void {
     },
   );
   telegramService = telegram;
+  // Lecture locale : un petit serveur127.0.0.1 pousse les octets des clouds
+  // vers le lecteur de l'interface, par plages HTTP (le saut en dépend).
+  // Chaque requête est routée vers le service du fournisseur — aucune
+  // session ne transite par l'URL ni par le renderer.
+  demarrerStream(async (provider, accountId, fileId, from, signal) => {
+    switch (provider) {
+      case 'gdrive':
+        if (!service) throw new Error('Service Google indisponible.');
+        return service.openMedia(accountId, fileId, from, signal);
+      case 'mega':
+        return mega.openMedia(accountId, fileId, from, signal);
+      case 'shadow':
+        return shadow.openMedia(accountId, fileId, from, signal);
+      case 'terabox':
+        return terabox.openMedia(accountId, fileId, from, signal);
+      case 'telegram':
+        return telegram.openMedia(accountId, fileId, from, signal);
+      default:
+        throw new Error('Fournisseur de lecture inconnu.');
+    }
+  });
   registerIpc(win, service, updater, { session: mega.session, service: mega }, shadow, terabox, telegram, transferGuard);
   // La vérification démarre douze secondes après : l'interface passe d'abord.
   updater.start();
@@ -646,6 +668,8 @@ async function start(): Promise<void> {
     void megaService?.session.closeAll();
     // Même chose pour les connexions MTProto Telegram.
     void telegramService?.closeAll();
+    // Le serveur de lecture local ne doit pas survivre au processus.
+    fermerStream();
   });
 
   app.on('window-all-closed', () => {

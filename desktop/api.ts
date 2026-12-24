@@ -24,6 +24,7 @@ import type {
 import { decodePathId } from './telegram/paths.ts';
 import { composerDir, decouper } from './passerelle.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
+import { baseStream } from './stream.ts';
 import { log, logPath, sinceStart } from './log.ts';
 import type { ExpectedRemoteFile } from './remote-trash.ts';
 import { importerLesComptes, lireFiche, planifier } from './fiche.ts';
@@ -56,6 +57,8 @@ export const channels = {
   openExternal: 'desktop:open-external',
   openFolder: 'desktop:open-folder',
   openDirectory: 'desktop:open-directory',
+  /** Adresse de base du serveur de lecture local (jeton de lancement). */
+  streamBase: 'desktop:stream-base',
   /** Signal de vie : émis par l'interface dès qu'elle est interactive. */
   ready: 'desktop:renderer-ready',
   /** Facteur de zoom de la fenêtre (taille du texte choisie). */
@@ -792,6 +795,9 @@ export function registerIpc(
     const failure = await shell.openPath(target);
     return failure === '';
   });
+  // Lecture : base du serveur local (jeton inclus). L'interface n'en fera
+  // qu'une requête par session de lecture ; sans serveur, elle l'annonce.
+  handle(channels.streamBase, () => baseStream());
   handle(channels.openFolder, async (path: string) => {
     const target = String(path);
     if (target) await shell.showItemInFolder(target);

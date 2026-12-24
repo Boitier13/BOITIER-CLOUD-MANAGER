@@ -26,6 +26,7 @@ import {
   listChildren,
   listRecent,
   listShared,
+  openMedia,
   readItem,
   readQuota,
   searchFiles,
@@ -229,6 +230,16 @@ export class GoogleService {
       }
       throw cause;
     }
+  }
+
+  /** Flux d'un fichier Drive pour le lecteur local (plage `from`). */
+  async openMedia(
+    accountId: string,
+    fileId: string,
+    from: number,
+    signal: AbortSignal,
+  ): Promise<{ body: ReadableStream<Uint8Array>; size?: number; start: number; resumed: boolean }> {
+    return openMedia(this.endpoints, await this.token(accountId), fileId, signal, from);
   }
 
   async list(accountId: string, folderId: string): Promise<DriveItem[]> {

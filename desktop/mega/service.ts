@@ -241,6 +241,36 @@ export class MegaService {
   }
 
   /**
+   * Flux d'un fichier MEGA pour le lecteur local. `megajs` découpe en
+   * blocs chiffrés de16 Ko et accepte un départ quelconque — c'est déjà
+   * la voie de la reprise de téléchargement (`start: deja`).
+   */
+  async openMedia(
+    accountId: string,
+    fileId: string,
+    from: number,
+    signal: AbortSignal,
+  ): Promise<{ body: NodeJS.ReadableStream; size?: number; start: number; resumed: boolean }> {
+    const storage = await this.session.storage(accountId);
+    const nœud = storage.files[fileId];
+    if (!nœud || nœud.directory) throw new Error('fichier MEGA introuvable');
+    const depart = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+    const flux = nœud.download({ start: depart });
+    if (signal.aborted) {
+      flux.destroy();
+      throw new Error('Lecture interrompue.');
+    }
+    signal.addEventListener('abort', () => flux.destroy(), { once: true });
+    const taille = Number(nœud.size) || 0;
+    return {
+      body: flux,
+      ...(taille > 0 ? { size: taille } : {}),
+      start: depart,
+      resumed: depart > 0,
+    };
+  }
+
+  /**
    * Met un fichier dans la corbeille MEGA (`delete(false)` chez `megajs`).
    *
    * La suppression définitive (`delete(true)`) n'est volontairement exposée

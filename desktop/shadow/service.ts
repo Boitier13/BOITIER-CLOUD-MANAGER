@@ -70,14 +70,10 @@ export class ShadowService {
           if (!rows.length || rows[0].file.kind !== 'file') throw new Error('Fichier Shadow Drive introuvable.');
           return { mimeType: rows[0].file.mimeType, size: rows[0].file.size };
         },
-        openMedia: async (accountId, fileId, signal) => {
-          const account = await this.account(accountId);
-          const response = await this.request(account, fileUrl(account, fileId), { method: 'GET', signal });
-          if (!response.ok || !response.body) throw failure(response.status);
-          const length = Number(response.headers.get('content-length') ?? 0);
-          // Sans validation d'identité (ETag), ne jamais concaténer un fichier modifié.
-          return { body: response.body, ...(length > 0 ? { size: length } : {}), start: 0, resumed: false };
-        },
+        openMedia: (accountId, fileId, signal) =>
+          // Téléchargement : toujours le fichier entier — sans ETag on ne
+          // concatène jamais un fichier modifié (comportement documenté).
+          this.openMedia(accountId, fileId, 0, signal),
       },
     });
   }
@@ -233,6 +229,45 @@ export class ShadowService {
     if (!rows.length) throw new Error('Élément Shadow Drive introuvable.');
     if (rows[0].file.kind !== 'file') throw new Error('Élément Shadow Drive introuvable.');
     return rows[0].file;
+  }
+
+  /**
+   * Flux d'un fichier pour le lecteur local, par plage `Range` (206) — le
+   * saut en dépend. Si le serveur WebDAV ignore la plage, la réponse reste
+   * complète (200) : le lecteur reprend depuis le début, sans mensonge.
+   */
+  async openMedia(
+    accountId: string,
+    fileId: string,
+    from: number,
+    signal: AbortSignal,
+  ): Promise<{ body: ReadableStream<Uint8Array>; size?: number; start: number; resumed: boolean }> {
+    const account = await this.account(accountId);
+    const depart = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+    const response = await this.request(account, fileUrl(account, fileId), {
+      method: 'GET',
+      signal,
+      ...(depart > 0 ? { headers: { range: `bytes=${depart}-` } } : {}),
+    });
+    if (!response.ok || !response.body) throw failure(response.status);
+    const partiel = response.status === 206;
+    let total = 0;
+    if (partiel) {
+      const intervalle = /bytes\s+(\d+)-(\d+)\/(\d+)/i.exec(response.headers.get('content-range') ?? '');
+      if (!intervalle || Number(intervalle[1]) !== depart) {
+        await response.body.cancel();
+        throw new Error('Plage de lecture Shadow Drive invalide.');
+      }
+      total = Number(intervalle[3]) || 0;
+    } else {
+      total = Number(response.headers.get('content-length') ?? 0);
+    }
+    return {
+      body: response.body,
+      ...(total > 0 ? { size: total } : {}),
+      start: partiel ? depart : 0,
+      resumed: partiel,
+    };
   }
 
   /**
