@@ -26,7 +26,13 @@ import { Download, Play, TriangleAlert } from 'lucide-react';
 import { Modal } from './Modal';
 import { getBridge } from '../lib/bridge';
 import { formatBytes } from '../lib/format';
-import type { ProviderId } from '../data/catalog';
+import {
+  extensionPropre,
+  natureDesOctets,
+  natureParExtension,
+  type NatureLecture,
+  type ProviderId,
+} from '../data/catalog';
 
 export interface CibleLecture {
   name: string;
@@ -45,22 +51,14 @@ interface Props {
   onClose: () => void;
 }
 
-const NATIFS = new Set(['mp4', 'm4v', 'mov', 'webm']);
-// FLV = même famille que le TS pour mpegts.js (« MPEG2-TS and FLV »).
-const TRANSPORT = new Set(['ts', 'm2ts', 'mts', 'flv']);
-
-function extension(nom: string): string {
-  const point = nom.lastIndexOf('.');
-  return point >= 0 ? nom.slice(point + 1).toLowerCase() : '';
-}
-
 export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClose }: Props) {
-  const ext = extension(cible.name);
-  const nature: 'natif' | 'ts' | 'autre' = NATIFS.has(ext)
-    ? 'natif'
-    : TRANSPORT.has(ext)
-      ? 'ts'
-      : 'autre';
+  // Extension nettoyée (les clouds ajoutent « ._2 » APRÈS l'extension) ;
+  // si le nom ne dit rien, on ouvre le flux une fois pour deviner le
+  // conteneur sur sa signature (voir mediaNature.ts).
+  const ext = extensionPropre(cible.name);
+  const natureConnue: NatureLecture | null = natureParExtension(ext);
+  const [natureDevinee, setNatureDevinee] = useState<NatureLecture | null>(null);
+  const nature: NatureLecture | null = natureConnue ?? natureDevinee;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -70,26 +68,63 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
   const [essai, setEssai] = useState(0);
 
   /* Adresse du flux : base du serveur local, puis identifiants du fichier. */
+  const adresseFlux = async (): Promise<string | null> => {
+    const base = await getBridge()?.stream?.base?.();
+    if (!base) return null;
+    const suffixe = essai > 0 ? `&r=${essai}` : '';
+    return (
+      `${base}/${cible.provider}/${encodeURIComponent(cible.accountId)}/${encodeURIComponent(cible.fileId)}` +
+      `?name=${encodeURIComponent(cible.name)}${suffixe}`
+    );
+  };
+
+  /* Nom muet (pas d'extension exploitable) : les premiers octets du flux
+     disent le conteneur — un seul appel d'1 Ko, puis le bon moteur. */
+  useEffect(() => {
+    if (natureConnue !== null) {
+      setNatureDevinee(null);
+      return;
+    }
+    let vivant = true;
+    setNatureDevinee(null);
+    void (async () => {
+      try {
+        const adresse = await adresseFlux();
+        if (!vivant) return;
+        if (!adresse) {
+          setNatureDevinee('autre');
+          return;
+        }
+        const reponse = await fetch(adresse, { headers: { Range: 'bytes=0-1023' } });
+        if (!vivant) return;
+        if (!reponse.ok && reponse.status !== 206) {
+          setNatureDevinee('autre');
+          return;
+        }
+        setNatureDevinee(natureDesOctets(new Uint8Array(await reponse.arrayBuffer())));
+      } catch {
+        if (vivant) setNatureDevinee('autre');
+      }
+    })();
+    return () => { vivant = false; };
+  }, [cible, natureConnue]);
+
   useEffect(() => {
     let vivant = true;
     setSrc(null);
     setPret(false);
     setErreur(null);
     setCodec(null);
-    if (nature === 'autre') return () => { vivant = false; };
+    if (nature !== 'natif' && nature !== 'ts') return () => { vivant = false; };
     void (async () => {
       try {
-        const base = await getBridge()?.stream?.base?.();
+        const adresse = await adresseFlux();
         if (!vivant) return;
-        if (!base) {
+        if (!adresse) {
           setErreur('Lecture indisponible : serveur local absent. Réessayez dans un instant.');
           return;
         }
-        const suffixe = essai > 0 ? `&r=${essai}` : '';
-        setSrc(
-          `${base}/${cible.provider}/${encodeURIComponent(cible.accountId)}/${encodeURIComponent(cible.fileId)}` +
-            `?name=${encodeURIComponent(cible.name)}${suffixe}`,
-        );
+        setSrc(adresse);
       } catch {
         if (vivant) setErreur('Lecture indisponible : le processus principal ne répond pas.');
       }
@@ -221,9 +256,13 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
   );
 
   const corps =
-    nature === 'autre' ? (
+    nature === null ? (
+      <p className="player__etat">Analyse du format…</p>
+    ) : nature === 'autre' ? (
       <div className="player__vide">
-        <p className="player__vide-titre">Lecture non intégrée pour .{ext}</p>
+        <p className="player__vide-titre">
+          {ext ? `Lecture non intégrée pour .${ext}` : 'Lecture non intégrée'}
+        </p>
         <p className="player__texte">
           Le lecteur intégré lit les MP4, WebM et TS. Pour ce fichier, téléchargez-le : il
           s’ouvrira automatiquement dans le lecteur de Windows (VLC, Films et TV…).
