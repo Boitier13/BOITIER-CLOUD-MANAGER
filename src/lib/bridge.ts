@@ -269,6 +269,12 @@ export interface BoitierBridge {
    */
   stream?: { base(): Promise<string | null> };
   /**
+   * Ouvre l'adresse de lecture dans VLC, sans téléchargement. Renvoie
+   * `{ trouve: false }` quand VLC est absent ou l'adresse refusée —
+   * l'interface le dit alors au lieu de faire croire à une lecture.
+   */
+  vlc?: { ouvrir(url: string): Promise<{ trouve: boolean }> };
+  /**
    * Enregistre un inventaire (CSV ou HTML) via la boîte de dialogue du
    * système. Renvoie le chemin choisi, ou `null` si l'utilisateur a annulé.
    * Absent dans un navigateur : l'écran retombe sur un téléchargement Blob.

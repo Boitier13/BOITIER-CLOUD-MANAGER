@@ -54,6 +54,13 @@ contextBridge.exposeInMainWorld('boitier', {
   stream: {
     base: () => invoke('desktop:stream-base'),
   },
+  /**
+   * Ouvre l'adresse de lecture dans VLC, sans téléchargement — la voie des
+   * conteneurs et codecs que Chromium refuse (AVI, MKV, H.265 en TS…).
+   */
+  vlc: {
+    ouvrir: (url) => invoke('desktop:vlc-open', url),
+  },
   /** Enregistre un inventaire CSV/HTML via la boîte de dialogue du système. */
   saveInventoryFile: (suggestedName, content) =>
     invoke('desktop:save-inventory', suggestedName, content),
