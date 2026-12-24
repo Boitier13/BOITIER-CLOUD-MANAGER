@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 // `import.meta` dans le bundle, que la vérification d'interface lit en
 // script classique. Les272 Ko de la bibliothèque pèsent peu.
 import mpegts from 'mpegts.js';
-import { Download, Play, TriangleAlert } from 'lucide-react';
+import { Download, ExternalLink, Play, TriangleAlert } from 'lucide-react';
 import { Modal } from './Modal';
 import { getBridge } from '../lib/bridge';
 import { formatBytes } from '../lib/format';
@@ -144,14 +144,23 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
       setErreur('Démarrage de la lecture impossible pour ce fichier.');
       return;
     }
-    const surInfo = (metadonnees: { audioCodec?: string }): void => {
+    const surInfo = (metadonnees: { audioCodec?: string; videoCodec?: string }): void => {
       if (metadonnees?.audioCodec) setCodec(metadonnees.audioCodec);
+      // Trace au journal : le codec explique un refus de décodage, et le
+      // prochain rapport d'anomalie le montrera sans devinettes.
+      getBridge()?.note?.(
+        `lecture · mpegts · codec vidéo ${metadonnees.videoCodec ?? 'inconnu'} · audio ${metadonnees.audioCodec ?? 'inconnu'}`,
+      );
     };
     const surEchec = (type: string): void => {
-      if (type === mpegts.ErrorTypes.NETWORK_ERROR) {
+      const reseau = type === mpegts.ErrorTypes.NETWORK_ERROR;
+      getBridge()?.note?.(`lecture · mpegts · erreur ${reseau ? 'réseau' : 'média'}`);
+      if (reseau) {
         setErreur('Flux interrompu — vérifiez la connexion, puis réessayez.');
       } else {
-        setErreur('Ce fichier n’a pas pu être décodé par le lecteur.');
+        setErreur(
+          'Codec non pris en charge par le lecteur intégré (H.265, AC3…) — « Ouvrir dans VLC » les lit.',
+        );
       }
     };
     joueur.on(mpegts.Events.MEDIA_INFO, surInfo);
@@ -179,6 +188,7 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
     const video = videoRef.current;
     if (!video?.error) return;
     const code = video.error.code;
+    getBridge()?.note?.(`lecture · vidéo · erreur ${code}`);
     let detail = '';
     if (src) {
       try {
@@ -226,6 +236,28 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
     setEssai((n) => n + 1);
   };
 
+  /* VLC reçoit l'adresse locale du flux : il décode les conteneurs et
+     codecs que Chromium refuse, sans écrire un octet sur le disque. */
+  const [noteVlc, setNoteVlc] = useState<string | null>(null);
+  const ouvrirDansVlc = async (): Promise<void> => {
+    setNoteVlc(null);
+    try {
+      const adresse = await adresseFlux();
+      if (!adresse) {
+        setNoteVlc('Serveur de lecture absent : réessayez dans un instant.');
+        return;
+      }
+      const resultat = await getBridge()?.vlc?.ouvrir?.(adresse);
+      if (!resultat?.trouve) {
+        setNoteVlc(
+          'VLC introuvable sur ce PC. Installez-le depuis videoLAN.org — ou utilisez « Télécharger et ouvrir ».',
+        );
+      }
+    } catch {
+      setNoteVlc('Ouvrir dans VLC a échoué — réessayez.');
+    }
+  };
+
   /* Chromium ne décoderait ni MP2 ni (toujours) AC3 : avertissement avant
      le silence, avec la sortie système sous la main. */
   const sonRisque = Boolean(codec && /mp2|ac3/i.test(codec));
@@ -234,10 +266,16 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
   const pied = (
     <>
       {sortieSysteme ? (
-        <button type="button" className="btn btn--primary btn--sm" onClick={onTelechargerEtOuvrir}>
-          <Download size={13} />
-          Télécharger et ouvrir
-        </button>
+        <>
+          <button type="button" className="btn btn--primary btn--sm" onClick={() => void ouvrirDansVlc()}>
+            <ExternalLink size={13} />
+            Ouvrir dans VLC
+          </button>
+          <button type="button" className="btn btn--sm" onClick={onTelechargerEtOuvrir}>
+            <Download size={13} />
+            Télécharger et ouvrir
+          </button>
+        </>
       ) : (
         <button type="button" className="btn btn--sm" onClick={onTelecharger}>
           <Download size={13} />
@@ -264,8 +302,9 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
           {ext ? `Lecture non intégrée pour .${ext}` : 'Lecture non intégrée'}
         </p>
         <p className="player__texte">
-          Le lecteur intégré lit les MP4, WebM et TS. Pour ce fichier, téléchargez-le : il
-          s’ouvrira automatiquement dans le lecteur de Windows (VLC, Films et TV…).
+          « Ouvrir dans VLC » lit ce flux directement, sans téléchargement (VLC doit être
+          installé). Sinon, téléchargez-le : il s’ouvrira dans le lecteur de Windows
+          (VLC, Films et TV…). Le lecteur intégré, lui, lit les MP4, WebM et TS.
         </p>
       </div>
     ) : (
@@ -308,6 +347,12 @@ export function VideoPlayer({ cible, onTelecharger, onTelechargerEtOuvrir, onClo
       size="large"
     >
       {corps}
+      {noteVlc ? (
+        <div className="player__note player__note--erreur">
+          <TriangleAlert size={14} />
+          <span>{noteVlc}</span>
+        </div>
+      ) : null}
     </Modal>
   );
 }

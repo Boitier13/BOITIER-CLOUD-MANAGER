@@ -25,6 +25,7 @@ import { decodePathId } from './telegram/paths.ts';
 import { composerDir, decouper } from './passerelle.ts';
 import type { TransferReloadGuard } from './transfer-reload-guard.ts';
 import { baseStream } from './stream.ts';
+import { estAdresseDeLecture, ouvrirFluxVlc } from './vlc.ts';
 import { log, logPath, sinceStart } from './log.ts';
 import type { ExpectedRemoteFile } from './remote-trash.ts';
 import { importerLesComptes, lireFiche, planifier } from './fiche.ts';
@@ -59,6 +60,8 @@ export const channels = {
   openDirectory: 'desktop:open-directory',
   /** Adresse de base du serveur de lecture local (jeton de lancement). */
   streamBase: 'desktop:stream-base',
+  /** Ouvre l'adresse de lecture dans VLC, sans téléchargement. */
+  vlcOpen: 'desktop:vlc-open',
   /** Signal de vie : émis par l'interface dès qu'elle est interactive. */
   ready: 'desktop:renderer-ready',
   /** Facteur de zoom de la fenêtre (taille du texte choisie). */
@@ -798,6 +801,17 @@ export function registerIpc(
   // Lecture : base du serveur local (jeton inclus). L'interface n'en fera
   // qu'une requête par session de lecture ; sans serveur, elle l'annonce.
   handle(channels.streamBase, () => baseStream());
+  handle(channels.vlcOpen, async (url: string) => {
+    const adresse = String(url);
+    if (!estAdresseDeLecture(adresse)) {
+      log('vlc · adresse de lecture refusée');
+      return { trouve: false };
+    }
+    const trouve = await ouvrirFluxVlc(adresse);
+    // Jamais l'adresse complète : elle contient le jeton de lancement.
+    log(trouve ? 'vlc · flux ouvert' : 'vlc · introuvable ou démarrage refusé');
+    return { trouve };
+  });
   handle(channels.openFolder, async (path: string) => {
     const target = String(path);
     if (target) await shell.showItemInFolder(target);
