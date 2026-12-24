@@ -206,6 +206,13 @@ export async function createStreamServer(ouvrir: OuvreurStream): Promise<Serveur
       const taille = typeof flux.size === 'number' && flux.size > 0 ? flux.size : 0;
       res.setHeader('accept-ranges', 'bytes');
       res.setHeader('content-type', mimeDuNom(nom));
+      // Une ligne par requête (rares : une ouverture, puis les sauts) : sans
+      // elle, un lecteur en échec laisse un journal muet.
+      res.on('close', () =>
+        log(
+          `lecture · ${fournisseur} · GET depuis ${depart} o · ${res.statusCode} · ${fichier.slice(0, 40)}`,
+        ),
+      );
 
       if (depart > 0 && flux.start === depart) {
         // Plage honorée :206 + Content-Range. La taille est connue dans
@@ -214,13 +221,14 @@ export async function createStreamServer(ouvrir: OuvreurStream): Promise<Serveur
         const fin = taille > 0 ? String(taille - 1) : '*';
         res.setHeader('content-range', `bytes ${depart}-${fin}/${taille > 0 ? String(taille) : '*'}`);
         if (taille > 0) res.setHeader('content-length', String(taille - depart));
-      } else if (depart > 0) {
-        // Le fournisseur a ignoré la plage : on répond200 complet. Le
-        // lecteur reprend depuis le début — dégradation, jamais de mensonge.
-        res.statusCode = 200;
-        log(`lecture · ${fournisseur} · plage ${depart} o refusée, fichier complet`);
       } else {
+        //200 complet (demande simple, ou plage refusée par le fournisseur).
         res.statusCode = 200;
+        if (depart > 0) log(`lecture · ${fournisseur} · plage ${depart} o refusée, fichier complet`);
+        // Taille déclarée : indispensable aux MP4 dont l'index (moov) est en
+        // fin de fichier — sans elle, Chromium ignore où sauter, affiche
+        // 0:00 et peut déclarer le fichier illisible.
+        if (taille > 0 && flux.start === 0) res.setHeader('content-length', String(taille));
       }
 
       if (req.method === 'HEAD') {
