@@ -30,6 +30,7 @@ import type { FolderPlan } from '../google/tree.ts';
 import { mimeFromName, sortRemoteFiles, type RemoteFile } from '../mega/files.ts';
 import { messageLisible } from '../../src/lib/errors.ts';
 import type { SourceOctets } from '../passerelle.ts';
+import { formatFichier } from './tdrive.ts';
 
 /** Titre du canal privé où l'application range les fichiers du compte. */
 export const STORAGE_TITLE = 'BOITIER CLOUD MANAGER';
@@ -42,6 +43,16 @@ const MAX_UPLOAD_FILES = 5000;
 const MAX_UPLOAD_DEPTH = 12;
 /** Espacement des toasts de progression d'envoi. */
 const UPLOAD_THROTTLE_MS = 250;
+
+/**
+ * Erreur qui justifie une relance : réseau, flux interrompu, fournisseur
+ * muet. Les erreurs de paramètre ou de limite (fichier vide, trop gros,
+ * introuvable) ne relancent jamais — inutile de réessayer trois fois.
+ */
+function erreurTransitoire(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : String(cause ?? '');
+  return !/vide|invalide|introuvable|2 Go|limite|trop long/i.test(message);
+}
 
 export interface TelegramUploadEvent {
   id: string;
@@ -130,6 +141,12 @@ export class TelegramService {
   private readonly maxUploadBytes: number;
   private readonly sessions = new Map<string, TelegramSession>();
   private readonly indexes = new Map<string, TelegramEntry[]>();
+  /**
+   * Arborescence TDrive du canal (chemin → id `d:…`), adossée à l'index :
+   * elle porte le drapeau `tdrive` et la table que l'envoi utilise pour
+   * résoudre — et créer au besoin — les dossiers d'un chemin de destination.
+   */
+  private readonly arbos = new Map<string, { tdrive: boolean; dirs: Map<string, string> }>();
   private readonly transferAccounts = new Map<string, string>();
   private readonly transfers: DownloadManager;
   private pending?: { session: TelegramSession; apiId: number; apiHash: string; expectedId?: string };
@@ -225,6 +242,7 @@ export class TelegramService {
     const session = this.sessions.get(id);
     this.sessions.delete(id);
     this.indexes.delete(id);
+    this.arbos.delete(id);
     if (session) await session.close().catch(() => undefined);
     for (const [jobId, account] of this.transferAccounts) {
       if (account === id) await this.cancel(jobId);
@@ -238,6 +256,7 @@ export class TelegramService {
     const open = [...this.sessions.values()];
     this.sessions.clear();
     this.indexes.clear();
+    this.arbos.clear();
     await Promise.all(open.map((session) => session.close().catch(() => undefined)));
   }
 
@@ -248,6 +267,7 @@ export class TelegramService {
   async usage(id: string): Promise<{ usedBytes: number; quotaBytes: number }> {
     // Le bouton « rafraîchir » rescanne le canal : la mesure devient fraîche.
     this.indexes.delete(id);
+    this.arbos.delete(id);
     const entries = await this.entries(id);
     const usedBytes = entries.reduce((sum, entry) => sum + entry.size, 0);
     await this.vault.change((accounts) =>
@@ -286,6 +306,7 @@ export class TelegramService {
       ),
     );
     this.indexes.delete(id);
+    this.arbos.delete(id);
   }
 
   async list(id: string, folderId: string = ROOT_FOLDER_ID): Promise<RemoteFile[]> {
@@ -609,6 +630,7 @@ export class TelegramService {
       ]);
       this.sessions.set(id, pending.session);
       this.indexes.delete(id);
+      this.arbos.delete(id);
       return { step: 'ok', account: publicAccount(account) };
     } catch (cause) {
       log(
@@ -650,13 +672,17 @@ export class TelegramService {
     const cached = this.indexes.get(id);
     if (cached) return cached;
     const { session, account } = await this.session(id);
-    const { entries, truncated } = await session.history(account.storage, this.maxMessages);
+    const { entries, truncated, dossiers, tdrive } = await session.history(
+      account.storage,
+      this.maxMessages,
+    );
     if (truncated) {
       throw new Error(
         `Compte Telegram trop volumineux : plus de ${this.maxMessages} fichiers indexés — l’inventaire s’arrête à cette borne.`,
       );
     }
     this.indexes.set(id, entries);
+    this.arbos.set(id, { tdrive, dirs: new Map(dossiers.map((d) => [d.chemin, d.id])) });
     const usedBytes = entries.reduce((sum, entry) => sum + entry.size, 0);
     if (usedBytes !== account.usedBytes) {
       await this.vault.change((accounts) =>
@@ -664,6 +690,51 @@ export class TelegramService {
       );
     }
     return entries;
+  }
+
+  /**
+   * Arborescence TDrive du canal, à jour pour l'envoi. L'index reste la
+   * source première ; à défaut (envoi avant tout listage), le journal est
+   * lu une fois. Un journal tronqué peut omettre des mkdir anciens : dans
+   * ce cas le dossier manquant serait recréé — l'historique complet tient
+   * dans `maxMessages` pour les canaux suivis ici.
+   */
+  private async arbo(id: string): Promise<{ tdrive: boolean; dirs: Map<string, string> }> {
+    const cached = this.arbos.get(id);
+    if (cached) return cached;
+    const { session, account } = await this.session(id);
+    const { dossiers, tdrive } = await session.history(account.storage, this.maxMessages);
+    const arbo = { tdrive, dirs: new Map(dossiers.map((d) => [d.chemin, d.id])) };
+    this.arbos.set(id, arbo);
+    return arbo;
+  }
+
+  /**
+   * Identifiant du dossier parent TDrive pour un chemin de destination,
+     * en publiant les `mkdir` qui manquent (chaque segment n'est fondé
+     * qu'une fois, puis mémorisé). Chemin vide ou canal hors protocole →
+     * racine (`''`).
+   */
+  private async parentTDrive(
+    id: string,
+    arbo: { tdrive: boolean; dirs: Map<string, string> },
+    chemin: string,
+  ): Promise<string> {
+    if (!arbo.tdrive || !chemin) return '';
+    const { session, account } = await this.session(id);
+    let parent = '';
+    let acc = '';
+    for (const segment of normalizeDir(chemin).split('/').filter(Boolean)) {
+      acc = acc ? `${acc}/${segment}` : segment;
+      let dossier = arbo.dirs.get(acc);
+      if (!dossier) {
+        dossier = await session.sendMkdir(account.storage, parent, segment);
+        arbo.dirs.set(acc, dossier);
+        log(`telegram mkdir · ${acc} → ${dossier}`);
+      }
+      parent = dossier;
+    }
+    return parent;
   }
 
   private async entryById(id: string, remoteFileId: string): Promise<TelegramEntry> {
@@ -681,25 +752,35 @@ export class TelegramService {
     const result: TelegramUploadResult = { sent: 0, failed: 0, skipped: 0, totalBytes: 0 };
     if (!files.length) return result;
     const { session, account } = await this.session(id);
+    // Même discipline que la passerelle : canal TDrive → journal respecté,
+    // erreurs transitoires → trois tentatives.
+    const arbo = await this.arbo(id);
     for (const file of files) {
       if (file.size > this.maxUploadBytes) {
         result.skipped += 1;
         continue;
       }
       const eventId = `tgu-${Date.now().toString(36)}-${(this.uploadSequence += 1)}`;
-      this.publish({
-        id: eventId,
-        accountId: id,
-        name: file.name,
-        status: 'running',
-        received: 0,
-        size: file.size,
-      });
+      const dir = normalizeDir(file.dir);
       let dernierEmis = 0;
-      try {
+      const causeFinale = await this.relancer(async () => {
+        let legende: string | undefined;
+        if (arbo.tdrive) {
+          const parent = await this.parentTDrive(id, arbo, dir);
+          legende = formatFichier(parent, file.name, file.size, Math.floor(Date.now() / 1000));
+        }
+        dernierEmis = 0;
+        this.publish({
+          id: eventId,
+          accountId: id,
+          name: file.name,
+          status: 'running',
+          received: 0,
+          size: file.size,
+        });
         const entry = await session.sendFile(
           account.storage,
-          file.dir,
+          dir,
           file.name,
           file.path,
           file.size,
@@ -716,6 +797,7 @@ export class TelegramService {
               size: file.size,
             });
           },
+          legende,
         );
         this.appendEntry(id, entry);
         result.sent += 1;
@@ -728,7 +810,8 @@ export class TelegramService {
           received: file.size,
           size: file.size,
         });
-      } catch (cause) {
+      });
+      if (causeFinale) {
         result.failed += 1;
         this.publish({
           id: eventId,
@@ -737,7 +820,7 @@ export class TelegramService {
           status: 'error',
           received: 0,
           size: file.size,
-          message: messageLisible(cause),
+          message: messageLisible(causeFinale),
         });
       }
     }
@@ -761,6 +844,30 @@ export class TelegramService {
    * Chaque source est ouverte juste avant son envoi puis fermée, y compris
    * en cas d'échec — aucun octet n'est écrit sur le disque.
    */
+  /**
+   * Exécute `action` jusqu'à trois fois : les erreurs transitoires attendent
+   * 1,5 s puis 3 s avant de relancer — une coupure réseau ou un fournisseur
+   * muet ne doit pas coûter tout le fichier. Renvoie la cause finale, ou
+   * null si l'action a réussi.
+   */
+  private async relancer(action: () => Promise<void>): Promise<unknown | null> {
+    for (let tentative = 1; tentative <= 3; tentative += 1) {
+      try {
+        await action();
+        return null;
+      } catch (cause) {
+        if (tentative >= 3 || !erreurTransitoire(cause)) return cause;
+        log(
+          `telegram envoi · tentative ${tentative} échouée, relance dans ${
+            1500 * tentative
+          } ms · ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+        await new Promise((ranger) => setTimeout(ranger, 1500 * tentative));
+      }
+    }
+    return null;
+  }
+
   async uploadFromSources(
     id: string,
     items: SourceUploadItem[],
@@ -769,6 +876,9 @@ export class TelegramService {
     if (!Array.isArray(items) || !items.length) return result;
     if (items.length > 200) throw new Error('Trop de fichiers d’un coup : envoyez-en moins de 200.');
     const { session, account } = await this.session(id);
+    // Canaux TDrive : le fichier doit rejoindre le journal (mkdirs puis
+    // en-tête `t=f`), sinon ni TDrive ni la projection ne le placent.
+    const arbo = await this.arbo(id);
     for (const item of items) {
       if (item.size > this.maxUploadBytes) {
         result.skipped += 1;
@@ -783,20 +893,29 @@ export class TelegramService {
         });
         continue;
       }
-      this.publish({
-        id: item.id,
-        accountId: id,
-        name: item.name,
-        status: 'running',
-        received: 0,
-        size: item.size,
-      });
+      const dir = normalizeDir(item.dir);
       let dernierEmis = 0;
-      try {
+      const causeFinale = await this.relancer(async () => {
+        let legende: string | undefined;
+        if (arbo.tdrive) {
+          // Résolution à chaque tentative : les mkdir manquants peuvent
+          // échouer au réseau comme l'envoi lui-même.
+          const parent = await this.parentTDrive(id, arbo, dir);
+          legende = formatFichier(parent, item.name, item.size, Math.floor(Date.now() / 1000));
+        }
+        dernierEmis = 0;
+        this.publish({
+          id: item.id,
+          accountId: id,
+          name: item.name,
+          status: 'running',
+          received: 0,
+          size: item.size,
+        });
         const source = await item.ouvrir();
         const entry = await session.sendFileFromSource(
           account.storage,
-          normalizeDir(item.dir),
+          dir,
           item.name,
           item.size,
           source,
@@ -813,6 +932,7 @@ export class TelegramService {
               size: item.size,
             });
           },
+          legende,
         );
         this.appendEntry(id, entry);
         result.sent += 1;
@@ -825,7 +945,8 @@ export class TelegramService {
           received: item.size,
           size: item.size,
         });
-      } catch (cause) {
+      });
+      if (causeFinale) {
         result.failed += 1;
         this.publish({
           id: item.id,
@@ -834,7 +955,7 @@ export class TelegramService {
           status: 'error',
           received: 0,
           size: item.size,
-          message: messageLisible(cause),
+          message: messageLisible(causeFinale),
         });
       }
     }

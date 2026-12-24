@@ -24,7 +24,13 @@ import type {
   TelegramStorage,
 } from './reader.ts';
 import { dirFromCaption, extFromMime, nomFichier } from './paths.ts';
-import { estLectureLibre, lireEnTeteTDrive, projeterTDrive } from './tdrive.ts';
+import {
+  estLectureLibre,
+  formatMkdir,
+  lireEnTeteTDrive,
+  nouveauIdDossier,
+  projeterTDrive,
+} from './tdrive.ts';
 import type { CorpsDocument, LigneCanal } from './tdrive.ts';
 import { pipelineMorceaux } from './flux.ts';
 
@@ -234,7 +240,12 @@ export class GramSession implements TelegramSession {
   async history(
     storage: TelegramStorage,
     limit: number,
-  ): Promise<{ entries: TelegramEntry[]; truncated: boolean }> {
+  ): Promise<{
+    entries: TelegramEntry[];
+    truncated: boolean;
+    dossiers: { id: string; chemin: string }[];
+    tdrive: boolean;
+  }> {
     const entity = this.channelEntity(storage);
     let offsetId = 0;
     let scanned = 0;
@@ -276,14 +287,14 @@ export class GramSession implements TelegramSession {
       doc: corpsDe(msg),
       enTete: lireEnTeteTDrive(msg.message),
     }));
-    const { entrees, reclames } = projeterTDrive(lignes);
+    const { entrees, reclames, dossiers } = projeterTDrive(lignes);
     const entries = [...entrees];
     for (let i = 0; i < messages.length && entries.length < limit; i += 1) {
       if (!estLectureLibre(lignes[i], reclames)) continue;
       const entry = entryFromMessage(messages[i]);
       if (entry) entries.push(entry);
     }
-    return { entries, truncated: entries.length >= limit };
+    return { entries, truncated: entries.length >= limit, dossiers, tdrive: canalTdrive };
   }
 
   async getMessage(storage: TelegramStorage, messageId: number): Promise<TelegramEntry | null> {
@@ -300,12 +311,13 @@ export class GramSession implements TelegramSession {
     localPath: string,
     size: number,
     onProgress: (received: number) => void,
+    legende?: string,
   ): Promise<TelegramEntry> {
     const message = await this.client.sendFile(this.channelEntity(storage), {
       // CustomFile lit le disque par morceaux : un film de 1,5 Go ne passe
       // jamais en mémoire.
       file: new CustomFile(name, size, localPath),
-      caption: dir,
+      caption: legende ?? dir,
       forceDocument: true,
       // Les parts montent par lots : doubler les ouvriers double le
       // débit tant que la ligne suit (512 Ko × 8 en vol = 4 Mo).
@@ -332,6 +344,7 @@ export class GramSession implements TelegramSession {
     size: number,
     source: SourceOctets,
     onProgress: (sent: number) => void,
+    legende?: string,
   ): Promise<TelegramEntry> {
     if (!Number.isInteger(size) || size <= 0) {
       throw new Error('Fichier vide : envoi Telegram impossible.');
@@ -413,7 +426,7 @@ export class GramSession implements TelegramSession {
           });
       const message = await this.client.sendFile(entity, {
         file: fichier,
-        caption: dir,
+        caption: legende ?? dir,
         forceDocument: true,
       });
       const entry = entryFromMessage(message);
@@ -422,6 +435,14 @@ export class GramSession implements TelegramSession {
     } finally {
       source.fermer();
     }
+  }
+
+  /** Publie une opération `mkdir` du journal TDrive et renvoie l'id créée. */
+  async sendMkdir(storage: TelegramStorage, parent: string, nom: string): Promise<string> {
+    const obj = nouveauIdDossier();
+    const entity = await this.channelEntity(storage);
+    await this.client.sendMessage(entity, { message: formatMkdir(obj, parent, nom) });
+    return obj;
   }
 
   async openStream(

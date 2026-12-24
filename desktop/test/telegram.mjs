@@ -138,7 +138,9 @@ class FakeSession {
     this.calls.history += 1;
     const all = this.shared.messages;
     const entries = all.slice(0, limit);
-    return { entries, truncated: all.length > limit };
+    // Canal fictif « classique » : ni journal TDrive ni dossiers `d:…` —
+    // l'envoi doit donc rester en légende-chemin (mode antérieur).
+    return { entries, truncated: all.length > limit, dossiers: [], tdrive: false };
   }
 
   async getMessage(_storage, messageId) {

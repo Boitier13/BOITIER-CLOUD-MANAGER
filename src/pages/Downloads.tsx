@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCw,
+  Send,
   Trash2,
   X,
 } from 'lucide-react';
@@ -54,11 +55,18 @@ export function Downloads({ onNavigate }: { onNavigate: (route: Route) => void }
   const systemFolder = useSystemFolder();
 
   /** Dossier où ce transfert est (ou sera) écrit. */
-  const targetFolder = (item: { savedPath?: string; subPath?: string }): string =>
-    (item.savedPath ? parentDir(item.savedPath) : '') ||
-    // Le rangement par cloud et par nature fait partie du chemin annoncé :
-    // sinon la ligne désignerait un dossier qui n'existe pas.
-    joinFolder(state.settings.downloadFolder || systemFolder, item.subPath);
+  const targetFolder = (item: {
+    savedPath?: string;
+    subPath?: string;
+    destinee?: string;
+  }): string =>
+    // Passerelle : aucun octet sur ce disque — il n'y a pas de dossier local.
+    item.destinee
+      ? ''
+      : (item.savedPath ? parentDir(item.savedPath) : '') ||
+        // Le rangement par cloud et par nature fait partie du chemin annoncé :
+        // sinon la ligne désignerait un dossier qui n'existe pas.
+        joinFolder(state.settings.downloadFolder || systemFolder, item.subPath);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = { all: state.downloads.length };
@@ -274,7 +282,16 @@ export function Downloads({ onNavigate }: { onNavigate: (route: Route) => void }
                       {item.error}
                     </div>
                   ) : null}
-                  {targetFolder(item) ? (
+                  {item.destinee ? (
+                    <span
+                      className="download-row__dest"
+                      style={{ cursor: 'default' }}
+                      title={`Aucun fichier sur ce disque : les octets vont directement vers ${item.destinee}`}
+                    >
+                      <Send size={12} />
+                      <span>→ {item.destinee}</span>
+                    </span>
+                  ) : targetFolder(item) ? (
                     <button
                       type="button"
                       className="download-row__dest"

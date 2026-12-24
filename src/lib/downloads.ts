@@ -31,6 +31,12 @@ export interface DownloadItem {
   savedPath?: string;
   /** Sous-dossier de rangement relatif au dossier de base. */
   subPath?: string;
+  /**
+   * Transfert qui n'écrit PAS sur le disque (passerelle vers un autre
+   * cloud) : la ligne affiche la destination au lieu d'un chemin local
+   * qui n'existera jamais.
+   */
+  destinee?: string;
 }
 
 export function simulatedSpeed(size: number, seed: number): number {
@@ -53,6 +59,8 @@ interface CreateArgs {
   remoteAccount?: string;
   /** Sous-dossier de rangement (`Google Drive/Vidéos`). */
   subPath?: string;
+  /** Destination non-disque (« Telegram ») pour les passerelles. */
+  destinee?: string;
 }
 
 export function createDownload(args: CreateArgs): DownloadItem {
@@ -73,6 +81,7 @@ export function createDownload(args: CreateArgs): DownloadItem {
     ...(args.remoteId ? { remoteId: args.remoteId } : {}),
     ...(args.remoteAccount ? { remoteAccount: args.remoteAccount } : {}),
     ...(args.subPath ? { subPath: args.subPath } : {}),
+    ...(args.destinee ? { destinee: args.destinee } : {}),
   };
 }
 
