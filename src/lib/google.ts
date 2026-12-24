@@ -6,7 +6,7 @@
  * affiche alors un état vide invitant à utiliser la version Windows.
  */
 
-import { detectType, GB, type Account, type FileNode, type FileType } from '../data/catalog';
+import { typeFromProvider, GB, type Account, type FileNode, type FileType } from '../data/catalog';
 import { suggestedName } from './accounts';
 import { getBridge, type GoogleAccountInfo, type GoogleFile } from './bridge';
 
@@ -157,7 +157,10 @@ const GOOGLE_MIME_TYPES: Record<string, FileType> = {
 
 export function fileTypeOf(file: GoogleFile): FileType {
   if (file.kind === 'folder') return 'folder';
-  return GOOGLE_MIME_TYPES[file.mimeType] ?? detectType(file.name);
+  return (
+    GOOGLE_MIME_TYPES[file.mimeType] ??
+    typeFromProvider(file.name, file.mimeType, file.category)
+  );
 }
 
 /**

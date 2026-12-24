@@ -29,7 +29,15 @@ function decodePath(id: string): string {
   return path;
 }
 function toFile(f: TeraBoxEntry): RemoteFile {
-  return { id: pathId(f.path), name: f.name, kind: f.directory ? 'folder' : 'file', size: f.size, modified: f.modified, mimeType: f.directory ? 'terabox/folder' : mimeFromName(f.name) };
+  return {
+    id: pathId(f.path),
+    name: f.name,
+    kind: f.directory ? 'folder' : 'file',
+    size: f.size,
+    modified: f.modified,
+    mimeType: f.directory ? 'terabox/folder' : mimeFromName(f.name),
+    ...(f.category !== undefined ? { category: f.category } : {}),
+  };
 }
 export class TeraBoxService {
   private readonly vault: TeraBoxVault;

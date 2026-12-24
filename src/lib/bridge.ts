@@ -52,6 +52,8 @@ export type GoogleFile = {
   size: number;
   modified: string;
   parentId?: string;
+  /** Catégorie fournisseur quand elle existe (TeraBox : 1 vidéo, 2 audio…). */
+  category?: number;
 };
 
 /** Compte MEGA tel que le processus principal le décrit. */

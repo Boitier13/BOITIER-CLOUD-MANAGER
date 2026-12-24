@@ -15,6 +15,8 @@ export interface RemoteFile {
   size: number;
   modified: string;
   parentId?: string;
+  /** Catégorie fournisseur quand elle existe (TeraBox : 1 vidéo, 2 audio…). */
+  category?: number;
 }
 
 /** Sous-ensemble d'un nœud `megajs` réellement utilisé ici. */
