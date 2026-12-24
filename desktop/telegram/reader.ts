@@ -88,7 +88,14 @@ export interface TelegramSession {
   history(
     storage: TelegramStorage,
     limit: number,
-  ): Promise<{ entries: TelegramEntry[]; truncated: boolean }>;
+  ): Promise<{
+    entries: TelegramEntry[];
+    truncated: boolean;
+    /** Dossiers vivants du journal TDrive (id `d:…` + chemin), vides hors TDrive. */
+    dossiers: { id: string; chemin: string }[];
+    /** true si le canal suit le protocole TDrive (en-têtes TDX1 détectés). */
+    tdrive: boolean;
+  }>;
   /** Relit un message précis (hors cache). */
   getMessage(storage: TelegramStorage, messageId: number): Promise<TelegramEntry | null>;
   /** Téléverse un fichier dans `dir` et renvoie l'entrée publiée. */
@@ -99,6 +106,8 @@ export interface TelegramSession {
     localPath: string,
     size: number,
     onProgress: (received: number) => void,
+    /** Légende alternative (en-tête TDrive) — défaut : `dir`. */
+    legende?: string,
   ): Promise<TelegramEntry>;
   /**
    * Téléverse un fichier lu à la volée : les morceaux viennent de `source`
@@ -111,7 +120,11 @@ export interface TelegramSession {
     size: number,
     source: SourceOctets,
     onProgress: (sent: number) => void,
+    /** Légende alternative (en-tête TDrive) — défaut : `dir`. */
+    legende?: string,
   ): Promise<TelegramEntry>;
+  /** Publie une opération `mkdir` du journal TDrive, renvoie l'id `d:…` créée. */
+  sendMkdir(storage: TelegramStorage, parent: string, nom: string): Promise<string>;
   /**
    * Flux de lecture par morceaux à partir de l'octet `from` : la reprise
    * après pause repart exactement là où le fichier s'était arrêté.

@@ -732,6 +732,9 @@ export function Files() {
           accountName: `${compte.name} → Telegram`,
           path: chemins[index],
           seed: item.name.length * 7 + item.size,
+          // Aucun octet ne touche le disque : la ligne montrera la
+          // destination, pas un chemin local inexistant.
+          destinee: `Telegram · ${choix.label}`,
         }),
       ),
     });

@@ -12,6 +12,7 @@
  * Module pur : aucune dépendance réseau ni GramJS — les lignes du canal
  * lui sont fournies déjà extraites, il rend des entrées d'explorateur.
  */
+import { randomUUID } from 'node:crypto';
 import type { TelegramEntry, TelegramPart } from './reader.ts';
 import { extFromMime, nomFichier } from './paths.ts';
 
@@ -123,6 +124,8 @@ interface MorceauClasse extends TelegramPart {
 export function projeterTDrive(lignes: LigneCanal[]): {
   entrees: TelegramEntry[];
   reclames: Set<number>;
+  /** Dossiers vivants du journal : identifiant `d:…` + chemin (« » = racine). */
+  dossiers: { id: string; chemin: string }[];
 } {
   const ordre = [...lignes].sort((a, b) => a.msgId - b.msgId);
   const dossiers = new Map<string, EtatDossier>();
@@ -397,7 +400,16 @@ export function projeterTDrive(lignes: LigneCanal[]): {
       ...(morceaux?.length ? { morceaux } : {}),
     });
   }
-  return { entrees, reclames };
+  // Dossiers encore vivants, chemin résolu : c'est la table de résolution
+  // que l'envoi utilise pour placer un fichier sous le bon parent `d:…`.
+  const dossiersVivants: { id: string; chemin: string }[] = [];
+  for (const [id, dossier] of dossiers) {
+    if (dossier.mort) continue;
+    const chemin = cheminVers(id);
+    if (chemin === null) continue;
+    dossiersVivants.push({ id, chemin });
+  }
+  return { entrees, reclames, dossiers: dossiersVivants };
 }
 
 /**
@@ -407,4 +419,47 @@ export function projeterTDrive(lignes: LigneCanal[]): {
  */
 export function estLectureLibre(ligne: LigneCanal, reclames: Set<number>): boolean {
   return Boolean(ligne.doc) && !ligne.enTete && !reclames.has(ligne.msgId);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Écriture : notre application rejoint le protocole TDrive.                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Échappe un nom comme `url.QueryEscape` de Go — la contrepartie exacte de
+ * `decoderNom` : `+` pour l'espace, `%XX` pour tout le reste, y compris
+ * `!'()*` que `encodeURIComponent` laisse passer.
+ */
+export function echapperNom(nom: string): string {
+  return encodeURIComponent(nom)
+    .replace(/[!'()*]/g, (car) => `%${car.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/%20/g, '+');
+}
+
+/** Identifiant de dossier à la manière de TDrive : `d:` + uuid v4. */
+export function nouveauIdDossier(): string {
+  return `d:${randomUUID()}`;
+}
+
+/** Opération `mkdir` formatée : le message texte qui fonde un dossier. */
+export function formatMkdir(obj: string, parent: string, nom: string): string {
+  return `TDX1|t=mkdir|obj=${obj}|p=${parent}|n=${echapperNom(nom)}`;
+}
+
+/**
+ * Légende du message document `t=f` : en-tête du journal (première ligne,
+ * seule ligne que la projection lit), puis la ligne lisible de TDrive
+ * (`TDrive: <nom>`) — fidèle au wire Go (`backend/services/file/upload.go`).
+ * `sz` et `ts` ne sont écrits que s'ils sont positifs, comme `appendFileAttrs`.
+ */
+export function formatFichier(
+  parent: string,
+  nom: string,
+  taille: number,
+  ts: number,
+): string {
+  let enTete = `TDX1|t=f|p=${parent}|n=${echapperNom(nom)}`;
+  if (taille > 0) enTete += `|sz=${Math.floor(taille)}`;
+  if (ts > 0) enTete += `|ts=${Math.floor(ts)}`;
+  return `${enTete}\nTDrive: ${nom}`;
 }
