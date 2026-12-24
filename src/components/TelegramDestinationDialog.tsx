@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Modal } from './Modal';
 import { getBridge, type GoogleFile } from '../lib/bridge';
+import { realAccountId } from '../lib/google';
 import type { Account } from '../data/catalog';
 
 export type TelegramDestination = {
@@ -41,7 +42,12 @@ export function TelegramDestinationDialog({
   onConfirm: (choix: TelegramDestination) => void;
 }) {
   const bridge = useMemo(() => getBridge(), []);
-  const [accountId, setAccountId] = useState(comptes[0]?.id ?? '');
+  // Identifiant côté FOURNISSEUR (« telegram-… ») : le service Telegram ne
+  // connaît pas l'id du store (« telegram-real-… »), qui sert seulement à
+  // l'interface — sans cela, `telegram:list` répond « Compte inconnu ».
+  const [accountId, setAccountId] = useState(
+    () => (comptes[0] ? realAccountId(comptes[0]) ?? comptes[0].id : ''),
+  );
   const [pile, setPile] = useState<Etape[]>([]);
   const [dossiers, setDossiers] = useState<GoogleFile[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -113,7 +119,7 @@ export function TelegramDestinationDialog({
             }}
           >
             {comptes.map((compte) => (
-              <option key={compte.id} value={compte.id}>
+              <option key={compte.id} value={realAccountId(compte) ?? compte.id}>
                 {compte.name}
               </option>
             ))}

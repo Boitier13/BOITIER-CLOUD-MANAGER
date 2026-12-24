@@ -669,10 +669,16 @@ export function Files() {
     const avertissements: string[] = [];
     try {
       for (const ligne of selection) {
+        // Identifiant côté FOURNISSEUR : les lignes portent l'id du store
+        // (« terabox-real-… »), que `terabox.plan` et `terabox.source` ne
+        // connaissent pas — sans conversion, la préparation répond
+        // « Compte TeraBox inconnu ».
+        const compteLigne = state.accounts.find((a) => a.id === ligne.accountId) ?? account;
+        const sourceId = realAccountId(compteLigne) ?? ligne.accountId;
         if (!ligne.node.children) {
           items.push({
             id: `pw-${Date.now().toString(36)}-${items.length}-${Math.random().toString(36).slice(2, 8)}`,
-            accountId: ligne.accountId,
+            accountId: sourceId,
             fileId: ligne.node.id,
             name: ligne.node.name,
             size: ligne.node.size,
@@ -681,7 +687,7 @@ export function Files() {
           chemins.push(ligne.path);
           continue;
         }
-        const plan = await bridge.terabox.plan(ligne.accountId, ligne.node.id);
+        const plan = await bridge.terabox.plan(sourceId, ligne.node.id);
         if (plan.truncated) {
           avertissements.push(`« ${ligne.node.name} » : dossier très volumineux, seul le début part`);
         } else if (!plan.files.length) {
@@ -693,7 +699,7 @@ export function Files() {
           const parents = segments.slice(0, -1).join('/');
           items.push({
             id: `pw-${Date.now().toString(36)}-${items.length}-${Math.random().toString(36).slice(2, 8)}`,
-            accountId: ligne.accountId,
+            accountId: sourceId,
             fileId: fichier.fileId,
             name: nom,
             size: fichier.size,
@@ -895,10 +901,16 @@ export function Files() {
             <div className="rail-foot__label">
               Occupation
               <span className="rail-foot__value">
-                {Math.round((account.usedBytes / Math.max(account.quotaBytes, 1)) * 100)} %
+                {/* Telegram (et tout fournisseur sans quota) renvoie 0 :
+                    sans ce garde-fou, le pourcentage valait des octets. */}
+                {account.quotaBytes > 0
+                  ? `${Math.round((account.usedBytes / account.quotaBytes) * 100)} %`
+                  : '—'}
               </span>
             </div>
-            <Meter value={account.usedBytes / Math.max(account.quotaBytes, 1)} tone={provider.brand} />
+            {account.quotaBytes > 0 ? (
+              <Meter value={account.usedBytes / account.quotaBytes} tone={provider.brand} />
+            ) : null}
             <div
               style={{
                 marginTop: 6,
@@ -907,7 +919,10 @@ export function Files() {
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {formatBytes(account.usedBytes)} sur {formatBytes(account.quotaBytes)}
+              {formatBytes(account.usedBytes)}
+              {account.quotaBytes > 0
+                ? ` sur ${formatBytes(account.quotaBytes)}`
+                : ' utilisés'}
             </div>
           </div>
         </div>
