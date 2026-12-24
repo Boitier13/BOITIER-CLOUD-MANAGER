@@ -18,11 +18,13 @@ assert.ok(win.includes(join('C:\\LA', 'Programs', 'VideoLAN', 'VLC', 'vlc.exe'))
 assert.ok(win.includes(join('C:\\tools', 'vlc.exe')));
 
 // — Linux et macOS ————————————————————————————————————————————————
+// Toujours join() côté attendu : le test tourne aussi sur le runner
+// Windows de la release, où join produit des « \ ».
 const nix = candidatsVlc({ PATH: '/opt/bin' }, 'linux');
-assert.ok(nix.includes('/usr/bin/vlc'));
+assert.ok(nix.includes(join('/usr/bin', 'vlc')));
 assert.ok(nix.includes(join('/opt/bin', 'vlc')));
 const mac = candidatsVlc({}, 'darwin');
-assert.ok(mac.includes('/Applications/VLC.app/Contents/MacOS/vlc'));
+assert.ok(mac.includes(join('/Applications/VLC.app/Contents/MacOS', 'vlc')));
 
 // — Adresse de lecture : localhost uniquement ————————————————————————
 const jeton = 'eyJhbGciOiJub25lIn0.abc123';
