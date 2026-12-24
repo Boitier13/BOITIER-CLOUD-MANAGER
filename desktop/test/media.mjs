@@ -30,9 +30,15 @@ assert.equal(natureParExtension('mp4'), 'natif');
 assert.equal(natureParExtension('webm'), 'natif');
 assert.equal(natureParExtension('ts'), 'ts');
 assert.equal(natureParExtension('flv'), 'ts');
-assert.equal(natureParExtension('mkv'), null); // jamais jouable en natif
+// Extension connue mais non lisible ici : panneau système d'emblée,
+// sans la moindre requête (le correctif des minutes d'« Analyse… »).
+assert.equal(natureParExtension('mkv'), 'autre');
+assert.equal(natureParExtension('avi'), 'autre');
+assert.equal(natureParExtension('rmvb'), 'autre');
+// Le nom ne dit rien : c'est la signature des octets qui décidera.
 assert.equal(natureParExtension(''), null);
 assert.equal(natureParExtension('_2'), null);
+assert.equal(natureParExtension('xyz'), null);
 
 // — Signature des octets (nom muet) ——————————————————————————————————
 const octets = (jeu) => Uint8Array.from(jeu);

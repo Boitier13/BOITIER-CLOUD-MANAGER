@@ -114,6 +114,47 @@ assert.equal(await reponse.text(), '');
 assert.ok(appels.length > 0);
 assert.ok(appels.every((appel) => appel.aborde === false));
 
+//11. Plage BORNÉE (analyse de signature du lecteur) : quelques octets
+// seulement — le correctif des minutes d'« Analyse… » sur les gros
+// fichiers, où le fichier entier partait dans le tube.
+reponse = await fetch(`${base}/gdrive/compte/fichier?name=film.mp4`, {
+  headers: { Range: 'bytes=0-3' },
+});
+assert.equal(reponse.status, 206);
+assert.equal(reponse.headers.get('content-range'), 'bytes 0-3/16');
+assert.equal(reponse.headers.get('content-length'), '4');
+assert.equal(Buffer.from(await reponse.arrayBuffer()).toString(), '0123');
+
+reponse = await fetch(`${base}/gdrive/compte/fichier?name=film.mp4`, {
+  headers: { Range: 'bytes=4-7' },
+});
+assert.equal(reponse.status, 206);
+assert.equal(reponse.headers.get('content-range'), 'bytes 4-7/16');
+assert.equal(Buffer.from(await reponse.arrayBuffer()).toString(), '4567');
+
+// Fin au-delà de la taille : tronquée à la fin réelle.
+reponse = await fetch(`${base}/gdrive/compte/fichier?name=film.mp4`, {
+  headers: { Range: 'bytes=12-99' },
+});
+assert.equal(reponse.status, 206);
+assert.equal(reponse.headers.get('content-range'), 'bytes 12-15/16');
+assert.equal(reponse.headers.get('content-length'), '4');
+assert.equal(Buffer.from(await reponse.arrayBuffer()).toString(), 'CDEF');
+
+// Début au-delà de la fin :416, jamais un fichier complet.
+reponse = await fetch(`${base}/gdrive/compte/fichier?name=film.mp4`, {
+  headers: { Range: 'bytes=16-20' },
+});
+assert.equal(reponse.status, 416);
+assert.equal(reponse.headers.get('content-range'), 'bytes */16');
+
+// Corps Node (l'autre sortie du serveur) : même bornage.
+reponse = await fetch(`${base}/gdrive/compte/node-stream?name=film.mp4`, {
+  headers: { Range: 'bytes=0-3' },
+});
+assert.equal(reponse.status, 206);
+assert.equal(Buffer.from(await reponse.arrayBuffer()).toString(), '0123');
+
 await serveur.close();
 console.log(
   '✔ serveur de lecture : plages206, MIME, jeton, CORS, corps web et Node, HEAD',

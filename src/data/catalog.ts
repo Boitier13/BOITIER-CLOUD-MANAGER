@@ -264,10 +264,16 @@ export function extensionPropre(nom: string): string {
   return propre.slice(point + 1).toLowerCase();
 }
 
-/** Nature déduite de l'extension ; `null` = le nom ne suffit pas. */
+/**
+ * Nature déduite de l'extension ; `null` = le nom ne suffit pas et la
+ * signature des octets décidera. Une extension CONNUE mais non lisible
+ * ici (avi, mkv, rmvb…) donne `autre` d'emblée : aucun aller-retour
+ * inutile, le panneau système s'affiche immédiatement.
+ */
 export function natureParExtension(ext: string): NatureLecture | null {
   if (NATIFS.has(ext)) return 'natif';
   if (TRANSPORT.has(ext)) return 'ts';
+  if (ext !== '' && EXT_TYPES[ext] !== undefined) return 'autre';
   return null;
 }
 
