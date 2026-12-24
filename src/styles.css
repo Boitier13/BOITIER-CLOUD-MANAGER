@@ -2396,7 +2396,10 @@ a {
 
 .filetable th.col-star,
 .filetable td.col-star {
-  width: 66px;
+  /* Trois boutons (favori, lecture, téléchargement) + marge : avec66 px,
+     le flex en table à largeur fixe débordait vers la gauche et coupait
+     les étoiles en deux. */
+  width: 92px;
   padding-right: 10px;
 }
 

@@ -151,6 +151,17 @@ const EXT_TYPES: Record<string, FileType> = {
   mov: 'video',
   webm: 'video',
   m4v: 'video',
+  // Transport stream (télévision, captures) et variantes : le format le
+  // plus courant après le MP4 dans les médiathèques — sans lui, « Vidéos »
+  // et le bouton Lire ne leur sont pas proposés.
+  ts: 'video',
+  m2ts: 'video',
+  mts: 'video',
+  flv: 'video',
+  wmv: 'video',
+  mpg: 'video',
+  mpeg: 'video',
+  '3gp': 'video',
   pdf: 'document',
   doc: 'document',
   docx: 'document',
