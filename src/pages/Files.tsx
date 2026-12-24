@@ -74,6 +74,10 @@ import { chrono } from '../lib/trace';
 import { Meter, TypeIcon } from '../components/visuals';
 import { createDownload } from '../lib/downloads';
 import { FolderDownloadDialog } from '../components/FolderDownloadDialog';
+import {
+  TelegramDestinationDialog,
+  type TelegramDestination,
+} from '../components/TelegramDestinationDialog';
 import { useToast } from '../components/toast';
 import {
   Breadcrumbs,
@@ -130,6 +134,11 @@ export function Files() {
     account: Account;
     basePath: string[];
   } | null>(null);
+  /** Sélection en attente du choix du dossier Telegram de destination. */
+  const [passerelleCible, setPasserelleCible] = useState<null | {
+    selection: { node: FileNode; path: string[]; accountId: string }[];
+    compte: Account;
+  }>(null);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -613,6 +622,11 @@ export function Files() {
    * Telegram sans transiter par le disque. La ligne apparaît aussitôt dans
    * la file de transferts, pilotée par les événements d'envoi.
    */
+  /**
+   * Étape 1 : ouvrir le sélecteur du dossier Telegram de destination.
+   * La sélection contient des fichiers ET des dossiers : chaque dossier sera
+   * planifié (arborescence complète) au moment de l'envoi.
+   */
   const envoyerSelectionVersTelegram = () => {
     const bridge = getBridge();
     const cible = state.accounts.find((compte) => compte.provider === 'telegram');
@@ -620,46 +634,122 @@ export function Files() {
       toast.push('Connectez d’abord un compte Telegram pour la passerelle', 'warn');
       return;
     }
-    const fichiers = rows.filter((row) => selected.has(row.node.id) && !row.node.children);
-    if (!fichiers.length) {
-      toast.push('Sélectionnez des fichiers TeraBox (ouvrez les dossiers)', 'warn');
+    const selection = rows
+      .filter((row) => selected.has(row.node.id))
+      .map((row) => ({ node: row.node, path: row.path, accountId: row.accountId }));
+    if (!selection.length) {
+      toast.push('Sélectionnez des fichiers ou des dossiers TeraBox', 'warn');
       return;
     }
-    const items = fichiers.map((row) => ({
-      id: `pw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      accountId: row.accountId,
-      fileId: row.node.id,
-      name: row.node.name,
-      size: row.node.size,
-      dir: row.path.slice(0, -1).join('/'),
-    }));
+    setPasserelleCible({ selection, compte: account });
+  };
+
+  /**
+   * Étape 2 : destination choisie — planifier la sélection (les dossiers
+   * deviennent leur arborescence complète), afficher la file, puis lancer
+   * l'envoi. Le chemin relatif de chaque fichier part tel quel : le
+   * processus principal le préfixe du dossier Telegram choisi.
+   */
+  const lancerPasserelle = async (choix: TelegramDestination) => {
+    const bridge = getBridge();
+    const prepare = passerelleCible;
+    setPasserelleCible(null);
+    if (!bridge?.terabox?.sendToTelegram || !prepare || !choix.accountId) return;
+    const { selection, compte } = prepare;
+    toast.push(`Préparation de l’envoi vers « ${choix.label} »…`);
+    const items: {
+      id: string;
+      accountId: string;
+      fileId: string;
+      name: string;
+      size: number;
+      dir: string;
+    }[] = [];
+    const chemins: string[][] = [];
+    const avertissements: string[] = [];
+    try {
+      for (const ligne of selection) {
+        if (!ligne.node.children) {
+          items.push({
+            id: `pw-${Date.now().toString(36)}-${items.length}-${Math.random().toString(36).slice(2, 8)}`,
+            accountId: ligne.accountId,
+            fileId: ligne.node.id,
+            name: ligne.node.name,
+            size: ligne.node.size,
+            dir: '',
+          });
+          chemins.push(ligne.path);
+          continue;
+        }
+        const plan = await bridge.terabox.plan(ligne.accountId, ligne.node.id);
+        if (plan.truncated) {
+          avertissements.push(`« ${ligne.node.name} » : dossier très volumineux, seul le début part`);
+        } else if (!plan.files.length) {
+          avertissements.push(`« ${ligne.node.name} » : aucun fichier`);
+        }
+        for (const fichier of plan.files) {
+          const segments = fichier.path.split('/');
+          const nom = segments[segments.length - 1] || 'fichier';
+          const parents = segments.slice(0, -1).join('/');
+          items.push({
+            id: `pw-${Date.now().toString(36)}-${items.length}-${Math.random().toString(36).slice(2, 8)}`,
+            accountId: ligne.accountId,
+            fileId: fichier.fileId,
+            name: nom,
+            size: fichier.size,
+            dir: parents ? `${ligne.node.name}/${parents}` : ligne.node.name,
+          });
+          chemins.push([...ligne.path, ...segments.slice(0, -1), nom]);
+        }
+      }
+    } catch (cause) {
+      toast.push(
+        `Préparation impossible : ${cause instanceof Error ? cause.message : 'dossier illisible'}`,
+        'error',
+      );
+      return;
+    }
+    if (!items.length) {
+      toast.push(avertissements[0] || 'Aucun fichier à envoyer', 'warn');
+      return;
+    }
     dispatch({
       type: 'downloads/add',
-      items: fichiers.map((row, index) =>
+      items: items.map((item, index) =>
         createDownload({
-          id: items[index].id,
-          name: row.node.name,
-          type: row.node.type,
-          size: row.node.size,
+          id: item.id,
+          name: item.name,
+          type: detectType(item.name),
+          size: item.size,
           provider: 'terabox',
-          accountId: row.accountId,
-          accountName: `${account.name} → Telegram`,
-          path: row.path,
-          seed: row.node.name.length * 7 + row.node.size,
+          accountId: item.accountId,
+          accountName: `${compte.name} → Telegram`,
+          path: chemins[index],
+          seed: item.name.length * 7 + item.size,
         }),
       ),
     });
     setSelected(new Set());
     void bridge.terabox
-      .sendToTelegram({ telegramId: cible.id, items })
+      .sendToTelegram({
+        // Le compte vient du sélecteur du dialogue (plusieurs comptes
+        // Telegram possibles), pas du premier trouvé.
+        telegramId: choix.accountId,
+        destinationFolderId: choix.folderId,
+        items,
+      })
       .then((resultat) => {
         const morceaux: string[] = [];
         if (resultat.sent) morceaux.push(`${resultat.sent} envoyé${resultat.sent > 1 ? 's' : ''}`);
         if (resultat.failed) morceaux.push(`${resultat.failed} échec${resultat.failed > 1 ? 's' : ''}`);
         if (resultat.skipped) morceaux.push(`${resultat.skipped} trop volumineux (2 Go max)`);
+        const suite = avertissements.slice(0, 2).join(' · ');
+        const message = morceaux.length
+          ? `Passerelle vers « ${choix.label} » : ${morceaux.join(', ')}`
+          : 'Passerelle sans envoi';
         toast.push(
-          morceaux.length ? `Passerelle : ${morceaux.join(', ')}` : 'Passerelle sans envoi',
-          resultat.failed || resultat.skipped ? 'warn' : 'ok',
+          suite ? `${message} — ${suite}` : message,
+          resultat.failed || resultat.skipped || avertissements.length ? 'warn' : 'ok',
         );
       })
       .catch((cause: Error) => {
@@ -1246,7 +1336,7 @@ export function Files() {
                   <button
                     type="button"
                     className="btn btn--sm"
-                    title="Envoyer les fichiers sélectionnés vers Telegram, sans passer par le disque"
+                    title="Envoyer les fichiers et les dossiers sélectionnés vers Telegram, sans passer par le disque — dossier de destination au choix"
                     onClick={envoyerSelectionVersTelegram}
                   >
                     <Upload size={12} />
@@ -1708,6 +1798,13 @@ export function Files() {
           onQueue={(plan, folderName, basePath) =>
             queuePlan(plan, folderName, basePath, folderTarget.account)
           }
+        />
+      ) : null}
+      {passerelleCible ? (
+        <TelegramDestinationDialog
+          comptes={state.accounts.filter((compte) => compte.provider === 'telegram')}
+          onClose={() => setPasserelleCible(null)}
+          onConfirm={(choix) => void lancerPasserelle(choix)}
         />
       ) : null}
     </div>

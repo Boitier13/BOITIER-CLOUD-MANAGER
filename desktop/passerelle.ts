@@ -6,6 +6,34 @@
  * *séquentielle* — l'envoi GramJS lit les morceaux dans l'ordre — ce qui
  * tient en une seule connexion HTTP, sans plage ni reprise exotique.
  */
+import { normalizeDir } from './telegram/paths.ts';
+
+/**
+ * Chemin Telegram final d'un fichier : dossier de destination choisi dans
+ * l'interface + chemin relatif côté TeraBox (« Applications/Saison1 »).
+ *
+ * Les deux bouts passent par `normalizeDir` : segments vides, `.` et `..`
+ * retirés — une destination ou un nom de dossier ne doit jamais faire
+ * remonter l'envoi hors du dossier choisi.
+ */
+export function composerDir(destination: string, relatif: string): string {
+  const base = normalizeDir(destination);
+  const suite = normalizeDir(relatif);
+  return base && suite ? `${base}/${suite}` : base || suite;
+}
+
+/**
+ * Découpe une sélection en lots bornés : Telegram refuse plus de 200 fichiers
+ * par appel, et un envoi de dossier entier dépasse largement cette limite.
+ */
+export function decouper<T>(items: T[], taille = 200): T[][] {
+  const lot = Math.max(1, Math.floor(taille));
+  const lots: T[][] = [];
+  for (let index = 0; index < items.length; index += lot) {
+    lots.push(items.slice(index, index + lot));
+  }
+  return lots;
+}
 
 /** Flux brut ouvert chez le fournisseur : lecture dans l'ordre uniquement. */
 export interface FluxBrut {

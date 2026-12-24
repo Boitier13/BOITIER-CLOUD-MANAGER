@@ -4740,3 +4740,85 @@ tr.is-folder .cell-name__text {
 .fiche-statut--attente {
   color: var(--text-4);
 }
+
+/* --- Destination Telegram (passerelle TeraBox → Telegram) ---------------- */
+
+.tgdest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tgdest__barre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tgdest__crumb {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.tgdest__liste {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background-color: var(--input-bg);
+}
+
+.tgdest__ligne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-1);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tgdest__ligne:hover {
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tgdest__nom {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tgdest__vide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.tgdest__vide--erreur {
+  color: var(--warn, #d97706);
+  border-color: color-mix(in srgb, var(--warn, #d97706) 40%, transparent);
+}

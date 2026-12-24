@@ -7,7 +7,7 @@
  * la fermeture idempotente.
  */
 import assert from 'node:assert/strict';
-import { sourceSequentielle } from '../passerelle.ts';
+import { composerDir, decouper, sourceSequentielle } from '../passerelle.ts';
 
 /** Paquet de `n` octets déterministe (base + index, mod 256). */
 const paquet = (n, base = 0) =>
@@ -99,4 +99,26 @@ function fluxScripte(paquets) {
   source.fermer();
 }
 
-console.log('passerelle : 5 contrôles verts');
+/* --- Destination Telegram : composition du chemin ------------------------- */
+
+// La destination arrive déjà décodée en chemin (api.ts traduit « root » et
+// les identifiants tg_ avant l'appel) : composerDir ne voit que des chemins.
+assert.equal(composerDir('', ''), '');
+assert.equal(composerDir('a/b', ''), 'a/b');
+assert.equal(composerDir('', 'Applications/Saison1'), 'Applications/Saison1');
+assert.equal(composerDir('a/b', 'Applications/Saison1'), 'a/b/Applications/Saison1');
+assert.equal(composerDir('a/b/', '/Applications//Saison1/'), 'a/b/Applications/Saison1');
+// normalizeDir retire les segments « . » et « .. » sans jamais remonter :
+// impossible de s'échapper de la destination choisie.
+assert.equal(composerDir('a/../b', 'x/./y'), 'a/b/x/y');
+assert.equal(composerDir('a/b', 'Applications/../../secret'), 'a/b/Applications/secret');
+
+/* --- Lots d'envoi --------------------------------------------------------- */
+
+assert.deepEqual(decouper([], 200), []);
+assert.deepEqual(decouper([1, 2, 3], 2), [[1, 2], [3]]);
+assert.deepEqual(decouper([1, 2, 3], 5), [[1, 2, 3]]);
+assert.equal(decouper(new Array(450).fill('x'), 200).length, 3, '450 fichiers = 3 lots (200+200+50)');
+assert.deepEqual(decouper([1], 0), [[1]], 'taille invalide → lot d’au moins 1');
+
+console.log('passerelle : 7 contrôles verts');
